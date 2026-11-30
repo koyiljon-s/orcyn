@@ -1,0 +1,9 @@
+# Separate workspace: guests compile to RISC-V, the script to your machine.
+[workspace]
+members = ["lib", "chunk", "aggregator", "script"]
+resolver = "2"
+
+[workspace.dependencies]
+serde = { version = "1", default-features = false, features = ["derive"] }
+sha2 = { version = "0.10", default-features = false }
+bincode = "1"

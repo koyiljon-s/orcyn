@@ -1,0 +1,11 @@
+[package]
+name = "hashchain-aggregator"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# `verify` enables proof-verifies-proof (recursion) inside the zkVM.
+sp1-zkvm = { version = "6.10.0", features = ["verify"] }
+hashchain-lib = { path = "../lib" }
+sha2 = { workspace = true }
+bincode = { workspace = true }

@@ -3,13 +3,20 @@
 Orcyn is a zero-knowledge prover network for SP1 programs, inspired by the Succinct Prover Network.
 Users submit an SP1 program (ELF) plus input, and the network returns a verifiable proof.
 
+**Current goals**
+- **Professor review, ~2026-12-14:** a working demo and a Bitcoin-style whitepaper (LaTeX) presenting something new: **cross-prover sharding** ([§6](#6-cross-prover-sharding-core-innovation)).
+  - Whitepaper title: **Orcyn: Parallel Zero-Knowledge Proving Across Untrusted Provers**
+  - One-line summary: *One proof request, executed once, proven in parallel by independent provers, and combined into a single proof that requires trusting none of them.*
+- **Y Combinator application:** landing page live at [orcyn.xyz](https://orcyn.xyz).
+- **Learning:** first large project in Rust and Kubernetes.
+
 ---
 
 ## 1. Strategy
 
 | Phase | Scope | Goal |
 |---|---|---|
-| **Phase 1: Private network (demo, ~1 month)** | Orcyn operates all provers (workers) itself: core services on GKE, GPU workers on RunPod. No "prover" user type. | Show the core value: *submit program → get verified ZK proof* |
+| **Phase 1: Private network (demo)** | Orcyn operates all provers (CPU workers) itself; one job can be split across several provers ([§6](#6-cross-prover-sharding-core-innovation)). No "prover" user type. | Show the core value: *submit program → get verified ZK proof* |
 | **Phase 2: Production service** | Billing, quotas, OAuth login, observability, multi-region | Real users |
 | **Phase 3: Open network** | External provers, staking, bidding/assignment, slashing, on-chain settlement, explorer | Decentralized marketplace |
 
@@ -25,17 +32,18 @@ so no rewrite is needed.
 
 - **Language:** Rust (Cargo workspace)
 - **Proving stack:** SP1 **6.10.0** (`sp1-sdk`), mock / CPU / CUDA provers. Details in [§5](#5-proving-with-sp1).
-- **Cloud: hybrid**
-  - **GCP (GKE)** for the core: API, database, CPU workers, ingress/TLS, artifact storage
-  - **RunPod (Secure Cloud)** for GPU workers: no quota approval needed, 48 GB GPUs available
-  - Why: GCP denied the first GPU quota request (new billing account, 2026-11-17). See [§4](#4-deployment)
-- **Orchestration:** GKE (Kubernetes) + Helm for the core. RunPod pods are managed with Terraform, outside Kubernetes.
-- **Infrastructure as code:** Terraform with two providers: `google` and `runpod`
-- **Database:** PostgreSQL via **CloudNativePG** on GKE (backups to GCS). It is also the job queue (`FOR UPDATE SKIP LOCKED`). Local dev uses `deploy/local/docker-compose.yml`.
-- **Artifacts:** GCS bucket (ELF, stdin, proofs) on GKE; local disk in development
+- **Budget: a few dollars, paid by the hour** (research needs real machines; no GCP credits)
+  - No GPUs, no RunPod, no always-on cloud services
+  - Develop on the MacBook (8 GB RAM: execute + mock proofs); **real proofs on Spot CPU machines** created per session and deleted after
+  - Safety rails: budget alert, VMs with an automatic delete time, everything labelled `orcyn`, check nothing is left running after each session
+  - Landing page on Cloudflare's free plan
+- **Orchestration:** GKE (Kubernetes) for the demo cluster, deployed with plain manifests or Helm
+- **Infrastructure as code:** Terraform (`google` provider), so the cluster can be created and destroyed in minutes
+- **Database:** PostgreSQL, also the job queue (`FOR UPDATE SKIP LOCKED`). Demo cluster: a simple Postgres container (data is throwaway). CloudNativePG with backups later. Local dev: `deploy/local/docker-compose.yml`
+- **Artifacts:** local disk in development and in the demo cluster (a volume); GCS later
 - **Redis:** not used in Phase 1; add only if needed
 - **Interface:** CLI-first (`orcyn`), backed by a Rust SDK. Web dashboard is deferred.
-- **Auth:** opaque API keys for users (Phase 1: created by an admin command; Phase 2: issued after GitHub device-flow login). Workers use a shared token. See [§8](#8-authentication).
+- **Auth:** opaque API keys for users (Phase 1: created by an admin command; Phase 2: issued after GitHub device-flow login). Workers use a shared token. See [§9](#9-authentication).
 - **Frontend:** not required for auth. GitHub hosts the device-flow approval page. A dashboard is optional.
 - **Domain:** `orcyn.xyz`
 
@@ -43,8 +51,8 @@ so no rewrite is needed.
 
 | Subdomain | Purpose |
 |---|---|
-| `orcyn.xyz` | Landing page (`web/`) + `install.sh` |
-| `api.orcyn.xyz` | Prove API (used by CLI/SDK **and by RunPod workers**) |
+| `orcyn.xyz`, `www.orcyn.xyz` | Landing page (`web/`), **live** on Cloudflare; later `install.sh` |
+| `api.orcyn.xyz` | Prove API (used by CLI/SDK and external workers), not deployed yet |
 | `app.orcyn.xyz` | Optional dashboard (later, only if users ask) |
 | `docs.orcyn.xyz` | Documentation (later) |
 | `rpc.orcyn.xyz` | External prover endpoint (Phase 3) |
@@ -76,7 +84,8 @@ orcyn/
 │   ├── orcyn-sdk/              # Rust client library used by users & CLI (next)
 │   └── orcyn-cli/              # `orcyn` binary: login, prove, status, download (next)
 ├── programs/
-│   └── fibonacci/              # SP1 template: lib/, program/ (guest), script/ (host + stdin tool)
+│   ├── fibonacci/              # SP1 template: lib/, program/ (guest), script/ (host + stdin tool)
+│   └── hashchain/              # (next) chunk program + aggregator program for sharded proving
 ├── deploy/
 │   ├── docker/
 │   │   ├── api.Dockerfile
@@ -84,57 +93,47 @@ orcyn/
 │   ├── helm/orcyn/             # api, cpu worker, ingress, config, secrets
 │   └── local/
 │       └── docker-compose.yml  # Postgres for local dev (host port 5433)
-├── infra/terraform/            # GCP (VPC, GKE, GCS, DNS, IAM) + RunPod (GPU worker pod)
+├── infra/terraform/            # GCP demo cluster (VPC, GKE Spot node pool), create/destroy per session
 ├── .github/workflows/          # CI: test, build images, cargo-dist releases
 ├── docs/
-└── web/                        # Landing page (later)
+├── web/                        # Landing page (Next.js static export → Cloudflare)
+└── paper/                      # (later) whitepaper, LaTeX
 ```
 
 ---
 
 ## 4. Deployment
 
+### Landing page (live)
+
+- `web/` is a Next.js **static export** (`output: "export"`) served by a Cloudflare Worker with static assets (`web/wrangler.jsonc`, name `orcyn-web`).
+- Attached with **routes** `orcyn.xyz/*` and `www.orcyn.xyz/*` on the existing proxied DNS records: **no DNS changes**. Email (MX/SPF at Dynadot) must never be touched.
+- "Always Use HTTPS" is on. Security headers in `web/public/_headers`.
+- Waitlist: Formspree (`NEXT_PUBLIC_WAITLIST_ENDPOINT`, baked in at build time from `web/.env.local`).
+- Deploy: `cd web && npm run build && npx wrangler@4.168.0 deploy`
+
+### Demo cluster (temporary, paid by the hour)
+
 ```
-                         orcyn.xyz (Cloud DNS)
-                                │
-   orcyn CLI / SDK ──HTTPS──▶  api.orcyn.xyz  ◀──────────────── HTTPS (worker token) ───┐
-                                │  GKE Ingress + managed TLS cert                       │
-┌───────────────────────────────┼──────────── GKE cluster (GCP) ────────┐   ┌───── RunPod (Secure Cloud) ─────┐
-│                               ▼                                       │   │                                  │
-│   ┌──────────────┐   default node pool (e2-standard-4)                │   │  ┌────────────────────────────┐ │
-│   │  orcyn-api   │   Deployment ×2                                    │   │  │ orcyn-worker --prover cuda │ │
-│   └──────┬───────┘                                                    │   │  │ + sp1-gpu-server (child    │ │
-│          │ claim / heartbeat / submit                                 │   │  │   process, no Docker)      │ │
-│          ▼                                                            │   │  │ GPU: A6000 / L40S (48 GB)  │ │
-│   ┌──────────────┐   cpu node pool (n2-highmem-8)                     │   │  └────────────────────────────┘ │
-│   │ worker-cpu   │   real CPU proofs; demo fallback                   │   │  started/stopped with Terraform │
-│   └──────────────┘                                                    │   │  (later: autoscaler in GKE)     │
-│                                                                       │   └──────────────────────────────────┘
-│   Postgres (CloudNativePG) ── backups ──┐                             │
-└─────────────────────────────────────────┼─────────────────────────────┘
-                                          ▼
-                       GCS bucket: elfs/ stdin/ proofs/ backups/
-                       (accessed via Workload Identity)
+                     ┌──────────────── GKE cluster (Spot CPU nodes) ─────────────────┐
+  orcyn CLI / curl ──┼─▶ orcyn-api ── Postgres (container, throwaway data)            │
+  (from the laptop)  │      ▲                                                          │
+                     │      │ claim / heartbeat / submit                               │
+                     │  ┌───┴──────────┬──────────────┬──────────────┐               │
+                     │  │ worker (cpu) │ worker (cpu) │ worker (cpu) │ … aggregator  │
+                     │  └──────────────┴──────────────┴──────────────┘               │
+                     └─────────────────────────────────────────────────────────────────┘
 ```
 
-### How Kubernetes and RunPod fit together
+- High-memory CPU machines (SP1 compressed/recursive proofs need far more than 8 GB). Exact size decided by the recursion check (session 1).
+- **Spot nodes** are cheap and the design tolerates them: a reclaimed node sends SIGTERM (worker requeues its job) or vanishes (lease expires, reaper requeues).
+- Created with Terraform, deleted after every session. The free tier covers the management fee of one small zonal cluster.
+- No GPUs: the professor demo runs entirely on CPUs.
 
-- **Kubernetes manages the core:** API, database, CPU workers, ingress, TLS, secrets. This is where the Kubernetes learning happens (Deployments, Services, Ingress, probes, Secrets, Helm).
-- **RunPod is an external worker pool.** A RunPod pod is a container on someone else's machine, not a machine, so it cannot join the GKE cluster as a node. The GPU worker connects to `api.orcyn.xyz` over HTTPS like any client.
-- **Same Docker image everywhere.** The worker on RunPod is the same image as the CPU worker on GKE, built with the `cuda` feature and started with `--prover cuda`.
-- **Terraform creates both** (google + runpod providers).
-- **Later:** a small autoscaler in GKE (CronJob or controller) starts and stops RunPod pods through the RunPod API based on queue depth. Not needed for the demo.
-- **If GCP GPU quota is granted later**, GPU workers can move into GKE as a GPU node pool (`g2-standard-8` + NVIDIA L4) with `nvidia.com/gpu: 1` in the Deployment. No code changes.
+### Later (when there is funding)
 
-### Notes
-
-- **RunPod Secure Cloud, not Community Cloud:** Community machines are run by third-party hosts who could see container data (user programs, inputs, the worker token).
-- **Cost:** a 48 GB GPU is roughly $0.5–1/hour. Stop the pod when idle (~$20–50 for the demo month).
-- **GCP GPU quota:** the first request was denied (2026-11-17: new billing account). Resubmit after 48 h with `GPUS_ALL_REGIONS=1` and `NVIDIA L4 GPUs=1`; also contact sales / the Google for Startups Cloud Program.
-- **Spot GPUs (later, on GKE):** fit the design well. Preemption sends SIGTERM → the worker requeues the job immediately; a node vanishing without notice → the lease expires and the reaper requeues it. Use a non-Spot GPU for the live demo.
-- **Workload Identity** gives GKE pods access to GCS without key files.
-
----
+- GPU workers: RunPod (no quota wait, 48 GB GPUs) or a GKE GPU node pool once quota is granted. Workers connect to `api.orcyn.xyz` over HTTPS, so they can run anywhere.
+- GCP GPU quota was denied on 2026-11-17 (new billing account).
 
 ## 5. Proving with SP1
 
@@ -168,11 +167,11 @@ heartbeat every 10s runs alongside as a separate task
 |---|---|---|---|
 | MacBook (CPU) | fibonacci n=20, 9,596 cycles | core | execute 9 ms, setup 1.9 s, **prove 21 s**, proof 2.7 MB, ~2 GB peak RAM |
 | AWS VM (strong CPU) | fibonacci | — | worked (user test, before this blueprint) |
-| GPU | — | — | **not tested yet** (RunPod next) |
+| GPU | — | — | not tested (out of budget for now) |
 
-### Open risk: GPU memory for Groth16/Plonk
+### Open risk: memory for compressed proofs
 
-SP1's hardware page lists **24 GB** GPU memory for core/compressed but **40 GB+ for shrink/wrap** (needed by Groth16/Plonk). Plan: test on a 48 GB RunPod GPU (A6000 / L40S). Fallbacks: compressed on GPU then wrap on CPU, an 80 GB GPU, or demo with `compressed`.
+Sharded proving needs **compressed** proofs (recursion) and the final Groth16 wrap. Both need far more memory than the MacBook's 8 GB, so they run only in the cloud. SP1's hardware page lists 24 GB+ GPU memory for core/compressed and 40 GB+ for shrink/wrap; CPU proving instead needs large RAM. The first cloud session measures this.
 
 ### Gotcha
 
@@ -180,7 +179,51 @@ The SP1 project template's `Cargo.lock` pinned `tempfile 3.19.1`, but `sp1-prove
 
 ---
 
-## 6. Proof Request Lifecycle
+## 6. Cross-Prover Sharding (core innovation)
+
+**Claim:** one proof request can be proven by **several independent, untrusted provers in parallel**, and combined into a single proof, without trusting any of them, the coordinator included.
+
+Existing systems (SP1, RISC Zero) shard proofs only *inside one operator's cluster*. Open prover markets (Succinct Network, Boundless, Gevulot) appear to give each request to *one* prover. **Before calling this new, the related work must be checked properly** (Succinct whitepaper, Boundless and Gevulot primary docs, academic work on distributed proving).
+
+### Model
+
+Programs written as a **state machine**: a step function `f` applied repeatedly, `sᵢ₊₁ = f(sᵢ)`. Examples: rollup blocks, hash chains, transaction batches.
+
+```
+1. execute once (cheap)   s₀ ──────────────────────────────▶ s₃ₘ   record checkpoints s₀, sₘ, s₂ₘ, s₃ₘ
+2. prove in parallel      prover A:  s₀  → sₘ     ┐
+                          prover B:  sₘ  → s₂ₘ    ├ each publishes (hash(start), hash(end), steps, prover id)
+                          prover C:  s₂ₘ → s₃ₘ    ┘
+3. aggregate              aggregator verifies A, B, C inside SP1 (recursion) and checks:
+                            • each proof is valid and from the expected chunk program (verifying key)
+                            • end(i) = start(i+1)          (the chain links)
+                            • start(first) = requested s₀
+                          → one proof: "s₀ → s₃ₘ in 3m steps"  → Groth16 → Ethereum
+```
+
+### Security argument (to formalize in the paper)
+
+- **Soundness:** a chunk proof can't be faked; the chain check rejects gaps or overlaps.
+- **Untrusted checkpoints:** a wrong checkpoint makes two neighbouring chunks fail to link, so the result is *no proof*, never a *false proof*. The coordinator needs no trust.
+- **Liveness:** a silent prover loses its lease; the chunk is reassigned (already implemented).
+- **Proof theft:** the prover's id is part of each chunk's public output, so copying someone else's chunk proof earns nothing.
+
+### Performance model
+
+`T_sharded ≈ T_execute + max(T_chunk) + T_aggregate` versus `T_single ≈ T_prove(whole)`. More chunks mean more parallelism but more aggregation work, so there is an optimal chunk count. Many chunks can be aggregated as a **tree** (pairs, then pairs of pairs), spreading aggregation across provers too.
+
+### Limitations
+
+- Works for programs written as chained steps, not arbitrary programs.
+- Inputs are visible to the provers who prove them (see Later: private inputs).
+
+### Implementation plan
+
+- `programs/hashchain/`: a **chunk program** (SHA-256 hash chain: start state + N steps → end state) and an **aggregator program** (verifies chunk proofs via SP1 recursion, checks the links).
+- API: **job groups**: a parent request split into chunk jobs; the aggregation job is claimable only after all chunks are fulfilled.
+- Worker: unchanged loop; proofs passed to the aggregator as SP1 deferred proofs.
+
+## 7. Proof Request Lifecycle
 
 ```
 1. orcyn prove --elf fib --stdin stdin.bin   →  API stores ELF (elfs/<sha256>) + stdin
@@ -207,7 +250,7 @@ Proof modes: `core`, `compressed`, `groth16`, `plonk`.
 
 ---
 
-## 7. CLI
+## 8. CLI
 
 ```
 orcyn login                       # Phase 1: paste API key; Phase 2: GitHub device flow
@@ -233,7 +276,7 @@ brew install orcyn/tap/orcyn                     # alternative (later)
 
 ---
 
-## 8. Authentication
+## 9. Authentication
 
 There are two separate concerns:
 1. **Identity:** how a person signs up and logs in (GitHub, later Google or wallet).
@@ -289,7 +332,7 @@ api_keys(id, account_id, prefix, hash, created_at, revoked_at)
 
 ### Workers
 
-- **Phase 1:** one shared worker token (`ORCYN_WORKER_TOKEN`), compared in constant time, plus an `X-Orcyn-Worker-Id` header. Stored as a Kubernetes Secret on GKE and as a RunPod secret for GPU workers.
+- **Phase 1:** one shared worker token (`ORCYN_WORKER_TOKEN`), compared in constant time, plus an `X-Orcyn-Worker-Id` header. Stored as a Kubernetes Secret on GKE (and, later, as a secret on any external GPU host).
 - **Later, GKE workers:** Kubernetes **projected service account tokens**, short-lived JWTs that Kubernetes rotates automatically, checked against the cluster's OIDC keys.
 - **Later, external workers (RunPod, Phase 3):** these can't get Kubernetes tokens, so they need their own credentials: per-worker tokens (revocable individually) or, in Phase 3, keys tied to a prover identity.
 
@@ -310,48 +353,45 @@ api_keys(id, account_id, prefix, hash, created_at, revoked_at)
 
 ---
 
-## 9. Demo Plan (4 weeks, started 2026-11-13, demo mid-December)
+## 10. Plan
 
-### Week 1: Risk first + foundation
+### Done (2026-11-13 → 2026-11-25)
 - [x] Cargo workspace, `orcyn-types`, Postgres schema + migrations
-- [x] SP1 proving test on CPU (AWS VM; MacBook core proof via the worker)
-- [x] Request GCP GPU quota (L4): **denied 2026-11-17**, resubmit after 48 h
-- [ ] Groth16 proof on CPU (time + memory)
-- [ ] Terraform: GCP project, VPC, GKE cluster (CPU node pools), GCS bucket, DNS
-
-### Week 2: Core services
-- [x] `orcyn-api`: API keys, submit request, status, artifacts, worker protocol, lease reaper
+- [x] `orcyn-api`: API keys, proof requests, artifacts, worker protocol, lease reaper
 - [x] `orcyn-worker`: claim, execute, prove, verify, heartbeat, submit, retry/permanent failures
-- [x] `programs/fibonacci` + stdin tool
-- [x] End-to-end locally (mock + real CPU proof)
-- [ ] Worker Docker image (CPU + CUDA builds)
-- [ ] **GPU test on RunPod** (48 GB): core, compressed, **Groth16**, via a temporary tunnel to the dev API
+- [x] `programs/fibonacci` + stdin tool; end to end locally (mock + real CPU core proof)
+- [x] Landing page live at orcyn.xyz (Cloudflare), waitlist on Formspree
 
-### Week 3: Client + Kubernetes
-- [ ] `orcyn-sdk` + `orcyn-cli` with live progress output
-- [ ] Helm chart, deploy API + CPU worker to GKE, Ingress + TLS on `api.orcyn.xyz`
-- [ ] CloudNativePG + GCS storage backend (API slice 5)
-- [ ] RunPod GPU worker pointed at `api.orcyn.xyz` (Terraform)
-- [ ] cargo-dist release + `install.sh`
+### Professor demo + whitepaper (2026-11-30 → ~2026-12-14)
 
-### Week 4: Polish + rehearse
-- [ ] End-to-end in production: CLI → GKE API → RunPod GPU worker → proof
-- [ ] On-chain verification on Sepolia (SP1 verifier gateway)
-- [ ] Rehearse the demo several times
-- [ ] **Record a backup demo video**
+| Days | Demo | Whitepaper |
+|---|---|---|
+| 1–2 | Chunk + aggregator programs, executed locally; **session 1**: recursion check on one cloud VM (~1 h) | Related-work reading, outline |
+| 3–7 | Job groups in the API; sharding end to end locally (execute/mock) | Draft protocol, security analysis |
+| 6–8 | Docker images; minimal Kubernetes setup (Postgres, API, workers) | |
+| 9–10 | **Session 2**: rehearsal on GKE, measure single vs sharded, **record backup video**, delete cluster | Measured results, figures |
+| 11–14 | Rehearse | Revise, final PDF (LaTeX, start only when the user says so) |
 
-### Demo script (~3 min)
-1. `curl -fsSL https://orcyn.xyz/install.sh | bash`
-2. `orcyn prove --elf fibonacci --stdin stdin.bin --mode groth16`, with live status `queued → assigned to gpu-worker-1 → proving → fulfilled`
-3. Verify the proof, ideally on-chain on Sepolia
-4. *(Optional)* two jobs in parallel on two workers, or CPU vs GPU timing
+**Session 3** = the presentation itself (~2–3 h of cluster time).
 
----
+### Demo script (~5 min)
+1. Landing page and the idea in one diagram
+2. Submit one long hash-chain job; the coordinator executes it once and splits it into chunks
+3. Several workers prove chunks in parallel; live status per chunk
+4. Kill one worker mid-proof: its lease expires, another worker takes the chunk
+5. Tamper with one checkpoint: aggregation refuses to produce a proof
+6. Aggregator produces one proof; verify it; show single-prover vs sharded timing
 
-## 10. Later (out of scope for the demo)
+### After the professor review
+- `orcyn-cli` + `orcyn-sdk` (the landing page already shows `orcyn prove`)
+- Deploy the API permanently to `api.orcyn.xyz`
+- YC demo video
 
-- GitHub OAuth device-flow login (see §8)
-- RunPod autoscaler in GKE (start/stop GPU pods by queue depth)
+## 11. Later (out of scope for the demo)
+
+- GitHub OAuth device-flow login (see §9)
+- **Private inputs** (keep user inputs hidden from provers: TEEs or MPC/collaborative proving), the strongest research follow-up to §6
+- GPU workers (RunPod or GKE GPU pool) and a RunPod autoscaler in GKE
 - GPU node pool on GKE once quota is granted (Spot GPUs for cost)
 - Per-worker tokens / Kubernetes service account tokens for workers
 - Optional web dashboard (only if users ask): usage graphs, proof history, key management

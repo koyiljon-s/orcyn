@@ -1,0 +1,8 @@
+[package]
+name = "hashchain-chunk"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sp1-zkvm = "6.10.0"
+hashchain-lib = { path = "../lib" }
