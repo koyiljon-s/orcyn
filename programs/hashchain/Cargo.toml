@@ -7,3 +7,9 @@ resolver = "2"
 serde = { version = "1", default-features = false, features = ["derive"] }
 sha2 = { version = "0.10", default-features = false }
 bincode = "1"
+
+# SP1's sha2: inside the zkVM it uses the SHA-256 precompile (a dedicated
+# circuit) instead of computing SHA-256 with ordinary RISC-V instructions.
+# On the host it behaves like normal sha2.
+[patch.crates-io]
+sha2 = { git = "https://github.com/sp1-patches/RustCrypto-hashes", tag = "patch-sha2-0.10.9-sp1-6.10.0" }
