@@ -223,6 +223,37 @@ Programs written as a **state machine**: a step function `f` applied repeatedly,
 - API: **job groups**: a parent request split into chunk jobs; the aggregation job is claimable only after all chunks are fulfilled.
 - Worker: unchanged loop; proofs passed to the aggregator as SP1 deferred proofs.
 
+**Status (2026-11-30):** `programs/hashchain` is built and tested in execute mode on the Mac (`hashchain execute --chunks 3 --steps 1000`). The honest run matches the single-run end state; `--attack bad-checkpoint` and `--attack reorder` are both rejected by the aggregator. The SHA-256 precompile is on (SP1 sha2 patch): **~681 cycles per step** (was ~4,226). `hashchain prove` (real recursion) is written but not yet run.
+
+### Experiments (paper §Evaluation)
+
+Questions the measurements must answer:
+
+1. **Does it work?** Real chunk proofs + recursive aggregation produce one valid proof whose end state equals the single run.
+2. **What does it cost?** Time and peak memory for a chunk proof and for the aggregation.
+3. **Does splitting pay off?** `T_single` vs `T_sharded` for 1, 2, 4 and 8 chunks of the same total work, and the chunk count where aggregation cost outweighs the gain.
+4. **Is it secure in practice?** The two attacks fail at proving time too, not just in execute mode.
+
+**Session A: one Spot VM (~1 h, < $1)**: `n2-highmem-8` (8 vCPU, 64 GB), `--max-run-duration 3h`, deleted afterwards. Every run wrapped in `/usr/bin/time -v` (peak RSS = "Maximum resident set size").
+
+| # | Run | Records |
+|---|---|---|
+| A1 | `prove --chunks 2 --steps 50` | it works at all; chunk + aggregate time; peak RAM. **If this fails or exceeds 64 GB, stop and rethink.** |
+| A2 | `prove --chunks 1 --steps 4000` | baseline `T_single` for 4,000 steps |
+| A3 | `prove --chunks 2 --steps 2000`, then `4 × 1000`, `8 × 500` | per-chunk time and aggregation time for each split |
+| A4 | `prove --chunks 2 --steps 50 --attack bad-checkpoint` and `--attack reorder` | proving fails, no proof is produced |
+| A5 | `execute` at the same sizes | `T_execute` (expected: milliseconds) |
+
+On one VM the chunks are proven one after another, so the parallel time is **estimated** as `T_execute + max(T_chunk) + T_aggregate`. Session B measures it for real.
+
+**Session B: GKE, during the demo week (2–3 h)**: 1 vs 2 vs 4 worker pods on separate nodes, through the API (job groups). Measures the real wall-clock `T_sharded`, including network and queue overhead, against A2.
+
+Record for every run: date, machine type, SP1 version, chunks × steps, total cycles, per-chunk prove time, aggregate time, peak RSS, proof size, pass/fail. Raw numbers go into `paper/results/` as CSV.
+
+**Tool ready (2026-11-30):** every run prints cycles, per-phase times (chunk setup, execute, chunk prove max/sum, aggregator setup, aggregator prove) and proof sizes, and `--csv <file>` appends one row per run (header written on first use), including `est_parallel_s` from the performance model. Example: `/usr/bin/time -v hashchain prove --chunks 2 --steps 50 --csv paper/results/session-a.csv`.
+
+**Open question:** the aggregator executes **~1.45M cycles for 3 chunks** (~480k per chunk), far more than its few hash and compare operations suggest. Find out where they go (input decoding? the `verify_sp1_proof` syscall?) before scaling to 8+ chunks.
+
 ## 7. Proof Request Lifecycle
 
 ```

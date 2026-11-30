@@ -46,6 +46,9 @@ struct Opts {
     steps: u64,
     #[arg(long, value_enum)]
     attack: Option<Attack>,
+    /// Append one result row to this CSV file (header written if new).
+    #[arg(long)]
+    csv: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -97,29 +100,43 @@ fn main() -> Result<()> {
     }
 
     let client = ProverClient::from_env();
+    let mut m = Metrics::new(proving, opts);
+
     let t = Instant::now();
     let chunk_pk = client.setup(CHUNK_ELF).context("setup chunk")?;
     let chunk_vk = chunk_pk.verifying_key().clone();
-    println!("setup chunk program: {:.1?} (vk {})", t.elapsed(), chunk_vk.bytes32());
+    m.chunk_setup_s = secs(t);
+    println!("setup chunk program: {:.2}s (vk {})", m.chunk_setup_s, chunk_vk.bytes32());
 
     // Step 2: every chunk independently (in the network: different provers, in parallel).
     let mut outputs: Vec<Vec<u8>> = Vec::new();
     let mut proofs = Vec::new();
     for i in 0..opts.chunks {
         let stdin = chunk_stdin(cps[i as usize], opts.steps, prover_id(i));
+
+        // Execute first (cheap): gives the cycle count, also in prove mode.
         let t = Instant::now();
-        let pv = if proving {
+        let (pv, report) = client.execute(CHUNK_ELF, stdin.clone()).run().context("execute chunk")?;
+        m.execute_s += secs(t);
+        let cycles = report.total_instruction_count();
+        m.chunk_cycles = m.chunk_cycles.max(cycles);
+        let mut pv = pv.to_vec();
+
+        if proving {
+            let t = Instant::now();
             let proof = client.prove(&chunk_pk, stdin).compressed().run().context("prove chunk")?;
-            let pv = proof.public_values.to_vec();
+            let dt = secs(t);
+            m.chunk_prove_max_s = m.chunk_prove_max_s.max(dt);
+            m.chunk_prove_sum_s += dt;
+            m.chunk_proof_bytes = bincode::serialize(&proof)?.len();
+            pv = proof.public_values.to_vec();
             proofs.push(proof);
-            pv
+            println!("  chunk {i}: {cycles} cycles, proved in {dt:.2}s, {} bytes", m.chunk_proof_bytes);
         } else {
-            let (pv, report) = client.execute(CHUNK_ELF, stdin).run().context("execute chunk")?;
-            println!("  chunk {i}: {} cycles", report.total_instruction_count());
-            pv.to_vec()
-        };
+            println!("  chunk {i}: {cycles} cycles");
+        }
         let out: ChunkOutput = bincode::deserialize(&pv)?;
-        println!("  chunk {i}: {} -> {} in {:.1?}", short(&out.start), short(&out.end), t.elapsed());
+        println!("  chunk {i}: {} -> {}", short(&out.start), short(&out.end));
         outputs.push(pv);
     }
 
@@ -139,41 +156,120 @@ fn main() -> Result<()> {
         stdin.write_proof((**inner).clone(), chunk_vk.vk.clone());
     }
 
-    let t = Instant::now();
-    let result = if proving {
-        let agg_pk = client.setup(AGGREGATOR_ELF).context("setup aggregator")?;
-        client.prove(&agg_pk, stdin).compressed().run().map(|p| {
-            client.verify(&p, agg_pk.verifying_key(), None).expect("aggregate proof must verify");
-            p.public_values.to_vec()
-        }).map_err(anyhow::Error::from)
-    } else {
-        client
-            .execute(AGGREGATOR_ELF, stdin)
-            .deferred_proof_verification(false)
-            .run()
-            .map_err(anyhow::Error::from)
-            .and_then(|(pv, report)| match report.exit_code {
+    // Execute the aggregator first: cycle count + the chain checks, without real proofs.
+    let executed = client
+        .execute(AGGREGATOR_ELF, stdin.clone())
+        .deferred_proof_verification(false)
+        .run()
+        .map_err(anyhow::Error::from)
+        .and_then(|(pv, report)| {
+            m.agg_cycles = report.total_instruction_count();
+            match report.exit_code {
                 // A guest panic is not an Err: it shows up as a non-zero exit code.
                 0 => Ok(pv.to_vec()),
                 code => Err(anyhow::anyhow!("aggregator panicked (exit code {code})")),
+            }
+        });
+
+    // Prove only if execution passed (a panicking program cannot be proven anyway).
+    let result = match (proving, executed) {
+        (true, Ok(_)) => {
+            let t = Instant::now();
+            let agg_pk = client.setup(AGGREGATOR_ELF).context("setup aggregator")?;
+            m.agg_setup_s = secs(t);
+            let t = Instant::now();
+            client.prove(&agg_pk, stdin).compressed().run().map_err(anyhow::Error::from).and_then(|p| {
+                m.agg_prove_s = secs(t);
+                m.agg_proof_bytes = bincode::serialize(&p)?.len();
+                client.verify(&p, agg_pk.verifying_key(), None).context("aggregate proof must verify")?;
+                Ok(p.public_values.to_vec())
             })
+        }
+        (_, r) => r,
     };
 
-    match result {
+    let outcome = match result {
         Ok(pv) => {
             let agg: AggregateOutput = bincode::deserialize(&pv)?;
-            println!("aggregate OK in {:.1?}: {} chunks, {} steps, end = {}", t.elapsed(), agg.chunks, agg.total_steps, hex::encode(agg.end));
+            println!("aggregate OK: {} chunks, {} steps, {} cycles, end = {}", agg.chunks, agg.total_steps, m.agg_cycles, hex::encode(agg.end));
+            if proving {
+                println!("  aggregator setup {:.2}s, prove {:.2}s, {} bytes", m.agg_setup_s, m.agg_prove_s, m.agg_proof_bytes);
+            }
             if agg.end != expected_end { bail!("end state does not match the single-run result"); }
             println!("matches single run: yes");
-            if opts.attack.is_some() { bail!("attack was NOT caught"); }
+            if opts.attack.is_some() { "attack-not-caught" } else { "ok" }
         }
         Err(e) => {
             println!("aggregate REJECTED: {e}");
-            if opts.attack.is_none() { bail!("honest run was rejected"); }
-            println!("attack caught: no proof produced");
+            if opts.attack.is_some() { "rejected" } else { "honest-rejected" }
+        }
+    };
+    m.outcome = outcome;
+    m.report(opts.csv.as_deref())?;
+    match outcome {
+        "ok" | "rejected" => Ok(()),
+        o => bail!("unexpected outcome: {o}"),
+    }
+}
+
+fn secs(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64()
+}
+
+/// One row of results for the paper (`paper/results/*.csv`).
+/// Peak memory is measured outside, with `/usr/bin/time -v` (Linux) or `-l` (macOS).
+struct Metrics {
+    mode: &'static str,
+    chunks: u32,
+    steps: u64,
+    attack: &'static str,
+    chunk_setup_s: f64,
+    execute_s: f64,
+    chunk_cycles: u64,
+    chunk_prove_max_s: f64,
+    chunk_prove_sum_s: f64,
+    chunk_proof_bytes: usize,
+    agg_cycles: u64,
+    agg_setup_s: f64,
+    agg_prove_s: f64,
+    agg_proof_bytes: usize,
+    outcome: &'static str,
+}
+
+impl Metrics {
+    const HEADER: &'static str = "mode,chunks,steps_per_chunk,attack,chunk_setup_s,execute_s,chunk_cycles_max,chunk_prove_max_s,chunk_prove_sum_s,chunk_proof_bytes,agg_cycles,agg_setup_s,agg_prove_s,agg_proof_bytes,est_parallel_s,outcome";
+
+    fn new(proving: bool, o: &Opts) -> Self {
+        Self {
+            mode: if proving { "prove" } else { "execute" },
+            chunks: o.chunks,
+            steps: o.steps,
+            attack: match o.attack { None => "none", Some(Attack::BadCheckpoint) => "bad-checkpoint", Some(Attack::Reorder) => "reorder" },
+            chunk_setup_s: 0.0, execute_s: 0.0, chunk_cycles: 0, chunk_prove_max_s: 0.0, chunk_prove_sum_s: 0.0,
+            chunk_proof_bytes: 0, agg_cycles: 0, agg_setup_s: 0.0, agg_prove_s: 0.0, agg_proof_bytes: 0, outcome: "",
         }
     }
-    Ok(())
+
+    fn report(&self, csv: Option<&std::path::Path>) -> Result<()> {
+        // Performance model: T_sharded ≈ T_execute + max(T_chunk) + T_aggregate.
+        let est = self.execute_s + self.chunk_prove_max_s + self.agg_prove_s;
+        let row = format!(
+            "{},{},{},{},{:.3},{:.3},{},{:.3},{:.3},{},{},{:.3},{:.3},{},{:.3},{}",
+            self.mode, self.chunks, self.steps, self.attack, self.chunk_setup_s, self.execute_s, self.chunk_cycles,
+            self.chunk_prove_max_s, self.chunk_prove_sum_s, self.chunk_proof_bytes, self.agg_cycles,
+            self.agg_setup_s, self.agg_prove_s, self.agg_proof_bytes, est, self.outcome
+        );
+        println!("csv: {row}");
+        if let Some(path) = csv {
+            use std::io::Write;
+            let new_file = !path.exists();
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+            if new_file { writeln!(f, "{}", Self::HEADER)?; }
+            writeln!(f, "{row}")?;
+            println!("appended to {}", path.display());
+        }
+        Ok(())
+    }
 }
 
 fn short(s: &State) -> String {
