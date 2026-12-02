@@ -223,7 +223,7 @@ Programs written as a **state machine**: a step function `f` applied repeatedly,
 - API: **job groups**: a parent request split into chunk jobs; the aggregation job is claimable only after all chunks are fulfilled.
 - Worker: unchanged loop; proofs passed to the aggregator as SP1 deferred proofs.
 
-**Status (2026-11-30):** `programs/hashchain` is built and tested in execute mode on the Mac (`hashchain execute --chunks 3 --steps 1000`). The honest run matches the single-run end state; `--attack bad-checkpoint` and `--attack reorder` are both rejected by the aggregator. The SHA-256 precompile is on (SP1 sha2 patch): **~681 cycles per step** (was ~4,226). `hashchain prove` (real recursion) is written but not yet run.
+**Status (2026-11-30):** `programs/hashchain` is built and tested in execute mode on the Mac (`hashchain execute --chunks 3 --steps 1000`). The honest run matches the single-run end state; `--attack bad-checkpoint` and `--attack reorder` are both rejected by the aggregator. The SHA-256 precompile is on (SP1 sha2 patch): **~681 cycles per step** (was ~4,226). **Session A done (2026-12-02):** real recursion works on CPU; both attacks give no proof; a single prover ran out of memory (62 GB) at 13.3M and 26.6M cycles, while 4 chunks proved 26.6M cycles (est. parallel 755 s, ≈1.8× vs an extrapolated single run). Small jobs are slower when split (≈150 s fixed cost per proof, aggregation 206–330 s). Details: `paper/results/session-a-notes.md`.
 
 ### Experiments (paper §Evaluation)
 
