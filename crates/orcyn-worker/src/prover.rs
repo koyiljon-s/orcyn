@@ -139,10 +139,14 @@ impl Prover {
         // 1. Execute first: cheap compared to proving, and catches programs
         //    that panic before we spend minutes (or GPU money) on them.
         let started = Instant::now();
+        // SP1 publishes the last 2 KiB of the program's stderr here, which
+        // includes the panic message if the program panics.
+        let (stderr_tx, stderr_rx) = tokio::sync::watch::channel(String::new());
         let (_, report) = self
             .sp1
             .execute(elf.clone(), stdin.clone())
             .deferred_proof_verification(check_deferred)
+            .stderr(stderr_tx)
             .await
             .map_err(|e| ProveError::permanent(format!("program execution failed: {e}")))?;
         tracing::info!(
@@ -156,10 +160,8 @@ impl Prover {
         // is pointless. (This is how a rejected aggregation ends, e.g. a chunk
         // that doesn't link to the previous one.)
         if report.exit_code != 0 {
-            return Err(ProveError::permanent(format!(
-                "program panicked (exit code {}); see the worker log for its message",
-                report.exit_code
-            )));
+            let reason = panic_message(&stderr_rx.borrow());
+            return Err(ProveError::permanent(format!("program panicked: {reason}")));
         }
 
         // 2. Proving key (cached per program).
@@ -191,6 +193,23 @@ impl Prover {
     }
 }
 
+/// The panic message from a Rust program's stderr: the line after
+/// "panicked at <file>:<line>:", without assert boilerplate.
+fn panic_message(stderr: &str) -> String {
+    let mut lines = stderr.lines();
+    let message = lines
+        .by_ref()
+        .find(|l| l.contains("panicked at"))
+        .and_then(|_| lines.next())
+        .or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
+        .unwrap_or("no message (see the worker log)");
+    message
+        .trim()
+        .trim_start_matches("assertion `left == right` failed: ")
+        .trim_start_matches("assertion failed: ")
+        .to_string()
+}
+
 fn parse_stdin(bytes: &[u8]) -> Result<SP1Stdin, ProveError> {
     bincode::deserialize(bytes)
         .map_err(|e| ProveError::permanent(format!("stdin is not a serialized SP1Stdin: {e}")))
@@ -205,4 +224,23 @@ async fn cuda_prover() -> anyhow::Result<EnvProver> {
 #[cfg(not(feature = "cuda"))]
 async fn cuda_prover() -> anyhow::Result<EnvProver> {
     anyhow::bail!("this binary was built without the `cuda` feature (Linux + NVIDIA only)")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::panic_message;
+
+    #[test]
+    fn extracts_the_panic_reason() {
+        let stderr = "thread '<unnamed>' (1) panicked at aggregator/src/main.rs:34:9:\n\
+                      assertion `left == right` failed: chunk 1 does not start where the chain is\n  \
+                      left: [95, 156]\n right: [94, 156]\nnote: run with `RUST_BACKTRACE=1`\n";
+        assert_eq!(panic_message(stderr), "chunk 1 does not start where the chain is");
+    }
+
+    #[test]
+    fn falls_back_to_the_last_line() {
+        assert_eq!(panic_message("something odd\n"), "something odd");
+        assert_eq!(panic_message(""), "no message (see the worker log)");
+    }
 }

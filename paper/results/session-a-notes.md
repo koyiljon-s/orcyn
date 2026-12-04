@@ -39,5 +39,5 @@ B1 and B3 have no CSV row because the process was killed before writing it.
 ## Open
 
 - Measure B1 for real on a machine with ≥ 128 GB (e.g. `n2-highmem-16`) to replace the extrapolation.
-- Measure the true parallel time on separate machines (Session B, GKE).
+- Measure the true parallel time on separate machines (Session B, separate VMs).
 - The aggregator has a high base cost (~1.26M cycles even for 1 chunk). Investigate.

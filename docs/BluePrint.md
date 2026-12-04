@@ -112,7 +112,23 @@ orcyn/
 - Waitlist: Formspree (`NEXT_PUBLIC_WAITLIST_ENDPOINT`, baked in at build time from `web/.env.local`).
 - Deploy: `cd web && npm run build && npx wrangler@4.168.0 deploy`
 
-### Demo cluster (temporary, paid by the hour)
+### Demo setup (decided 2026-12-04): plain VMs, Kubernetes after the review
+
+For the professor demo and Session B, the containers run on **plain GCP VMs**, not GKE:
+
+```
+  orcyn CLI (laptop) ──▶ VM "orcyn-api" (e2-standard-2): orcyn-api + Postgres (Docker)
+                              ▲  claim / heartbeat / submit (HTTP, worker token)
+           ┌──────────────────┼──────────────────┬──────────────────┐
+     Spot n2-highmem-8   Spot n2-highmem-8   Spot n2-highmem-8   Spot n2-highmem-8
+     orcyn-worker (cpu)  orcyn-worker (cpu)  orcyn-worker (cpu)  orcyn-worker (cpu)
+```
+
+- Images from Artifact Registry (`us-central1-docker.pkg.dev/prover-network/orcyn/{orcyn-api,orcyn-worker}`), built by Cloud Build (`deploy/cloudbuild.yaml`).
+- Why not GKE yet: the demo and the paper need *separate machines proving in parallel*, not orchestration. VMs take ~3–4 h instead of 6–8 h, cost less, and avoid learning Kubernetes under deadline. The same images move to GKE later unchanged.
+- Created for the session, **deleted right after**.
+
+### Later: GKE cluster (after the professor review)
 
 ```
                      ┌──────────────── GKE cluster (Spot CPU nodes) ─────────────────┐
@@ -225,6 +241,8 @@ Programs written as a **state machine**: a step function `f` applied repeatedly,
 
 **Status (2026-11-30):** `programs/hashchain` is built and tested in execute mode on the Mac (`hashchain execute --chunks 3 --steps 1000`). The honest run matches the single-run end state; `--attack bad-checkpoint` and `--attack reorder` are both rejected by the aggregator. The SHA-256 precompile is on (SP1 sha2 patch): **~681 cycles per step** (was ~4,226). **Session A done (2026-12-02):** real recursion works on CPU; both attacks give no proof; a single prover ran out of memory (62 GB) at 13.3M and 26.6M cycles, while 4 chunks proved 26.6M cycles (est. parallel 755 s, ≈1.8× vs an extrapolated single run). Small jobs are slower when split (≈150 s fixed cost per proof, aggregation 206–330 s). Details: `paper/results/session-a-notes.md`.
 
+**Job groups (2026-12-04):** implemented end to end: `POST /v1/groups`, `GET /v1/groups/{id}`, chunk/aggregate jobs in the same queue (aggregate unlocks transactionally when the last chunk is fulfilled; a permanent child failure fails the group), worker aggregation via the Orcyn aggregation ABI (requester stdin → chunk vk digest → chunk public values → deferred proofs). Tested with 3 mock workers: honest group fulfilled; bad-checkpoint group rejected on the first aggregation attempt.
+
 ### Experiments (paper §Evaluation)
 
 Questions the measurements must answer:
@@ -246,7 +264,7 @@ Questions the measurements must answer:
 
 On one VM the chunks are proven one after another, so the parallel time is **estimated** as `T_execute + max(T_chunk) + T_aggregate`. Session B measures it for real.
 
-**Session B: GKE, during the demo week (2–3 h)**: 1 vs 2 vs 4 worker pods on separate nodes, through the API (job groups). Measures the real wall-clock `T_sharded`, including network and queue overhead, against A2.
+**Session B: plain VMs, during the demo week (3–4 h)**: 1 vs 2 vs 4 worker VMs (one worker container each), through the API (job groups). Measures the real wall-clock `T_sharded`, including network and queue overhead, against A2.
 
 Record for every run: date, machine type, SP1 version, chunks × steps, total cycles, per-chunk prove time, aggregate time, peak RSS, proof size, pass/fail. Raw numbers go into `paper/results/` as CSV.
 
@@ -399,11 +417,19 @@ api_keys(id, account_id, prefix, hash, created_at, revoked_at)
 |---|---|---|
 | 1–2 | Chunk + aggregator programs, executed locally; **session 1**: recursion check on one cloud VM (~1 h) | Related-work reading, outline |
 | 3–7 | Job groups in the API; sharding end to end locally (execute/mock) | Draft protocol, security analysis |
-| 6–8 | Docker images; minimal Kubernetes setup (Postgres, API, workers) | |
-| 9–10 | **Session 2**: rehearsal on GKE, measure single vs sharded, **record backup video**, delete cluster | Measured results, figures |
+| 6–8 | Docker images (Cloud Build → Artifact Registry) ✅ 2026-12-04 | |
+| 9–10 | **Session B on plain VMs**: 1/2/4 workers, worker-kill, attack; **record backup video**; delete VMs | Measured results, figures |
 | 11–14 | Rehearse | Revise, final PDF (LaTeX, start only when the user says so) |
 
-**Session 3** = the presentation itself (~2–3 h of cluster time).
+**Status 2026-12-04:** steps 1–4 done (recursion on a VM, job groups, worker aggregation, `orcyn` CLI with live status). Step 5 (images) done: `orcyn-api` 37 MB, `orcyn-worker` 64 MB, tag `20261204-1927`. **Kubernetes skipped for the demo** (decided 2026-12-04).
+
+| Date | Work |
+|---|---|
+| 5–6 Dec | Session B on VMs (~4 h in one sitting), ~$2–4 |
+| 7–8 Dec | Rehearsal + backup video |
+| 9–14 Dec | Paper |
+
+**Presentation day:** either the same VMs for ~2 h, or local mock workers plus the recorded real run.
 
 ### Demo script (~5 min)
 1. Landing page and the idea in one diagram
@@ -412,9 +438,11 @@ api_keys(id, account_id, prefix, hash, created_at, revoked_at)
 4. Kill one worker mid-proof: its lease expires, another worker takes the chunk
 5. Tamper with one checkpoint: aggregation refuses to produce a proof
 6. Aggregator produces one proof; verify it; show single-prover vs sharded timing
+7. (Say) in production the workers run on Kubernetes and scale with one command (future work)
 
 ### After the professor review
-- `orcyn-cli` + `orcyn-sdk` (the landing page already shows `orcyn prove`)
+- **Kubernetes on GKE**: manifests for Postgres, API (with a persistent disk), workers, Secrets; Spot high-memory node pool (moved here from the demo plan on 2026-12-04)
+- CLI install via cargo-dist + `orcyn.xyz/install.sh`; `orcyn-sdk` (the CLI itself is done)
 - Deploy the API permanently to `api.orcyn.xyz`
 - YC demo video
 

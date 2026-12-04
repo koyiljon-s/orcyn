@@ -73,7 +73,7 @@ T_agg(k)         ≈ 175 s + ~38 s·k               (fit to k = 1, 2, 4; rough)
 
 ## Limitations and threats to validity (be upfront)
 
-- **Parallel time is estimated, not measured.** Chunks ran one after another on one VM. Session B (GKE) must measure it.
+- **Parallel time is estimated, not measured.** Chunks ran one after another on one VM. Session B (separate VMs) must measure it.
 - **Speed-up is extrapolated.** No single prover with ≥128 GB was run.
 - **One workload:** a SHA-256 hash chain, which splits perfectly. Real programs (rollups) need state passed between chunks.
 - **One machine type, CPU only, compressed proofs only.** No GPU, no Groth16/Plonk wrapping measured.
@@ -92,7 +92,7 @@ T_agg(k)         ≈ 175 s + ~38 s·k               (fit to k = 1, 2, 4; rough)
 ## Still to measure
 
 - [ ] B1 for real on a ≥128 GB VM (`n2-highmem-16`): replaces the 1.8× extrapolation.
-- [ ] Session B (GKE): true parallel time for 1 / 2 / 4 provers via the API, including queue and network overhead.
+- [ ] Session B (plain VMs, 5–6 Dec): true parallel time for 1 / 2 / 4 provers via the API, including queue and network overhead.
 - [ ] Liveness with chunk jobs: kill a worker mid-chunk, show reassignment.
 - [ ] Where the aggregator's cycles go.
 

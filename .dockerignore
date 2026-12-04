@@ -1,0 +1,16 @@
+# Only Cargo.toml, Cargo.lock and crates/ are needed to build the images.
+# Never upload secrets or build output.
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.DS_Store
+target
+**/target
+crates/orcyn-api/data
+web
+programs
+paper
+docs
+infra
+.vscode
