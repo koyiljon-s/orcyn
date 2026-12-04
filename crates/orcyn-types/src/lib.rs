@@ -15,4 +15,6 @@ pub use group::{GroupJob, ProofGroup};
 pub use job::{JobKind, JobStatus};
 pub use parse::ParseEnumError;
 pub use request::{ProofMode, ProofRequest, RequestId};
-pub use worker::{ClaimedJob, FailJobRequest, FailJobResponse, HeartbeatResponse, WORKER_ID_HEADER};
+pub use worker::{
+    ClaimedJob, FailJobRequest, FailJobResponse, GroupChunks, HeartbeatResponse, WORKER_ID_HEADER,
+};

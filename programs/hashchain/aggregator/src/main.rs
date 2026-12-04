@@ -1,7 +1,10 @@
 //! GUEST: verifies chunk proofs and checks that they form one unbroken chain.
 //!
-//! Input:  chunk program's verifying key digest, the requested start state,
-//!         and each chunk's public output bytes (in order).
+//! Input, in the Orcyn aggregation ABI order:
+//!   1. the requester's part: the requested start state
+//!   2. the chunk program's verifying key digest   (added by the worker)
+//!   3. each chunk's public output bytes, in order  (added by the worker)
+//!   + the chunk proofs, attached as deferred proofs (added by the worker)
 //! Output: AggregateOutput for the whole computation.
 //!
 //! If anything is wrong, the program panics: then no proof can be produced.
@@ -12,8 +15,8 @@ use hashchain_lib::{AggregateOutput, ChunkOutput, State};
 use sha2::{Digest, Sha256};
 
 pub fn main() {
-    let chunk_vk: [u32; 8] = sp1_zkvm::io::read();
     let requested_start: State = sp1_zkvm::io::read();
+    let chunk_vk: [u32; 8] = sp1_zkvm::io::read();
     let chunk_outputs: Vec<Vec<u8>> = sp1_zkvm::io::read();
     assert!(!chunk_outputs.is_empty(), "no chunks");
 

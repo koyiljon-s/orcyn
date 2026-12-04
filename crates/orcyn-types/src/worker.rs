@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{JobStatus, ProofMode, RequestId};
+use crate::{JobKind, JobStatus, ProofMode, RequestId};
 
 /// Header that identifies which worker is calling, e.g. "gpu-worker-1".
 pub const WORKER_ID_HEADER: &str = "x-orcyn-worker-id";
@@ -12,6 +12,11 @@ pub const WORKER_ID_HEADER: &str = "x-orcyn-worker-id";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClaimedJob {
     pub request_id: RequestId,
+    /// `single` or `chunk`: prove the program on its stdin.
+    /// `aggregate`: also fetch the group's chunk proofs (see `GroupChunks`).
+    /// Missing in JSON from older servers → `single`.
+    #[serde(default)]
+    pub kind: JobKind,
     pub mode: ProofMode,
     /// SHA-256 of the ELF. Workers can cache programs by this hash.
     pub program_hash: String,
@@ -46,4 +51,14 @@ fn default_retryable() -> bool {
 pub struct FailJobResponse {
     /// `Queued` if it will be retried, `Failed` if not.
     pub status: JobStatus,
+}
+
+/// Response to `GET /v1/workers/jobs/{id}/chunks` (aggregation jobs only):
+/// what the aggregation worker must download before proving.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GroupChunks {
+    /// SHA-256 of the chunk program. Its verifying key goes into the aggregator input.
+    pub chunk_program_hash: String,
+    /// Number of chunk proofs, fetched by index 0..chunks in chain order.
+    pub chunks: i32,
 }

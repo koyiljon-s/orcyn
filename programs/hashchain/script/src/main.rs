@@ -35,6 +35,19 @@ enum Cmd {
     Execute(Opts),
     /// Prove chunks (compressed) and aggregate them with recursion.
     Prove(Opts),
+    /// Write the files for `POST /v1/groups`: one stdin per chunk, the
+    /// aggregator's stdin, and both ELFs. Proving then happens on Orcyn workers.
+    Plan {
+        #[arg(long, default_value_t = 3)]
+        chunks: u32,
+        #[arg(long, default_value_t = 1000)]
+        steps: u64,
+        #[arg(long, value_enum)]
+        attack: Option<Attack>,
+        /// Output directory.
+        #[arg(long, default_value = "group")]
+        out: std::path::PathBuf,
+    },
 }
 
 #[derive(clap::Args)]
@@ -81,15 +94,51 @@ fn chunk_stdin(start: State, steps: u64, prover: [u8; 32]) -> SP1Stdin {
     s
 }
 
+/// The requester's part of the aggregator input: the start state the whole
+/// chain must begin from. The worker appends the rest (Orcyn aggregation ABI).
+fn aggregator_stdin(start: State) -> SP1Stdin {
+    let mut s = SP1Stdin::new();
+    s.write(&start);
+    s
+}
+
+fn genesis() -> State {
+    Sha256::digest(b"orcyn genesis").into()
+}
+
+fn write_plan(chunks: u32, steps: u64, attack: Option<Attack>, out: &std::path::Path) -> Result<()> {
+    let start = genesis();
+    let mut cps = plan(start, chunks, steps);
+    if let Some(Attack::BadCheckpoint) = attack {
+        cps[1][0] ^= 1;
+    }
+    let mut order: Vec<u32> = (0..chunks).collect();
+    if let Some(Attack::Reorder) = attack {
+        order.swap(0, 1);
+    }
+    std::fs::create_dir_all(out)?;
+    for (slot, i) in order.iter().enumerate() {
+        let stdin = chunk_stdin(cps[*i as usize], steps, prover_id(*i));
+        std::fs::write(out.join(format!("chunk-{slot}.bin")), bincode::serialize(&stdin)?)?;
+    }
+    std::fs::write(out.join("aggregator.bin"), bincode::serialize(&aggregator_stdin(start))?)?;
+    std::fs::write(out.join("chunk.elf"), &*CHUNK_ELF)?;
+    std::fs::write(out.join("aggregator.elf"), &*AGGREGATOR_ELF)?;
+    println!("wrote {chunks} chunk stdins, aggregator.bin, chunk.elf, aggregator.elf to {}", out.display());
+    println!("expected end state: {}", hex::encode(cps.last().unwrap()));
+    Ok(())
+}
+
 fn main() -> Result<()> {
     sp1_sdk::utils::setup_logger();
     let cli = Cli::parse();
     let (opts, proving) = match &cli.cmd {
         Cmd::Execute(o) => (o, false),
         Cmd::Prove(o) => (o, true),
+        Cmd::Plan { chunks, steps, attack, out } => return write_plan(*chunks, *steps, *attack, out),
     };
 
-    let start: State = Sha256::digest(b"orcyn genesis").into();
+    let start = genesis();
     let mut cps = plan(start, opts.chunks, opts.steps);
     let expected_end = *cps.last().unwrap();
     println!("plan: {} chunks x {} steps, end = {}", opts.chunks, opts.steps, hex::encode(expected_end));
@@ -147,9 +196,9 @@ fn main() -> Result<()> {
     }
 
     // Step 3: aggregate.
-    let mut stdin = SP1Stdin::new();
+    // Orcyn aggregation ABI: requester's part, then vk, outputs, proofs.
+    let mut stdin = aggregator_stdin(start);
     stdin.write(&chunk_vk.hash_u32());
-    stdin.write(&start);
     stdin.write(&outputs);
     for p in &proofs {
         let SP1Proof::Compressed(inner) = &p.proof else { bail!("expected compressed proof") };

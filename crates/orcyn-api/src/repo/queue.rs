@@ -11,6 +11,7 @@ use uuid::Uuid;
 #[derive(Debug, sqlx::FromRow)]
 pub struct ClaimedRow {
     pub id: Uuid,
+    pub kind: String,
     pub mode: String,
     pub program_hash: String,
     pub attempts: i32,
@@ -41,7 +42,7 @@ pub async fn claim_next(
              LIMIT 1
              FOR UPDATE SKIP LOCKED
          )
-         RETURNING id, mode, program_hash, attempts, lease_expires_at",
+         RETURNING id, kind, mode, program_hash, attempts, lease_expires_at",
     )
     .bind(worker_id)
     .bind(lease_secs)
@@ -68,6 +69,36 @@ pub async fn artifact_keys_for_worker(
     .bind(id)
     .bind(worker_id)
     .fetch_optional(db)
+    .await
+}
+
+/// One chunk of the group whose aggregation job this worker holds.
+#[derive(Debug, sqlx::FromRow)]
+pub struct AggregateInputRow {
+    pub chunk_index: i32,
+    pub program_hash: String,
+    pub elf_key: String,
+    pub proof_key: Option<String>,
+}
+
+/// The chunks (in chain order) of the group whose aggregation job `id` this
+/// worker holds. Empty if `id` isn't an aggregation job held by this worker.
+pub async fn aggregate_inputs_for_worker(
+    db: &PgPool,
+    id: Uuid,
+    worker_id: &str,
+) -> sqlx::Result<Vec<AggregateInputRow>> {
+    sqlx::query_as(
+        "SELECT c.chunk_index, c.program_hash, c.elf_key, c.proof_key
+         FROM proof_requests a
+         JOIN proof_requests c ON c.group_id = a.group_id AND c.kind = 'chunk'
+         WHERE a.id = $1 AND a.worker_id = $2 AND a.kind = 'aggregate'
+           AND a.status IN ('assigned', 'proving')
+         ORDER BY c.chunk_index",
+    )
+    .bind(id)
+    .bind(worker_id)
+    .fetch_all(db)
     .await
 }
 

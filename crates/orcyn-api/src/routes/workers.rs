@@ -5,7 +5,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use orcyn_types::{FailJobRequest, FailJobResponse, HeartbeatResponse};
+use orcyn_types::{FailJobRequest, FailJobResponse, GroupChunks, HeartbeatResponse};
 use uuid::Uuid;
 
 use crate::auth::AuthedWorker;
@@ -42,6 +42,37 @@ pub async fn stdin(
 ) -> Result<impl IntoResponse, ApiError> {
     let bytes = queue::download_input(&state, &worker, id, JobInput::Stdin).await?;
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes))
+}
+
+fn octets(bytes: Vec<u8>) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "application/octet-stream")], bytes)
+}
+
+/// GET /v1/workers/jobs/{id}/chunks → GroupChunks (aggregation jobs only)
+pub async fn chunks(
+    State(state): State<AppState>,
+    worker: AuthedWorker,
+    Path(id): Path<Uuid>,
+) -> Result<Json<GroupChunks>, ApiError> {
+    Ok(Json(queue::group_chunks(&state, &worker, id).await?))
+}
+
+/// GET /v1/workers/jobs/{id}/chunks/program → the chunk program ELF
+pub async fn chunk_program(
+    State(state): State<AppState>,
+    worker: AuthedWorker,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(octets(queue::chunk_program(&state, &worker, id).await?))
+}
+
+/// GET /v1/workers/jobs/{id}/chunks/{index}/proof → chunk proof bytes
+pub async fn chunk_proof(
+    State(state): State<AppState>,
+    worker: AuthedWorker,
+    Path((id, index)): Path<(Uuid, i32)>,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(octets(queue::chunk_proof(&state, &worker, id, index).await?))
 }
 
 /// POST /v1/workers/jobs/{id}/start → 204

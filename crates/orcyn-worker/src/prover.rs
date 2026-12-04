@@ -6,7 +6,10 @@ use std::time::Instant;
 use anyhow::Context;
 use orcyn_types::ProofMode;
 use sp1_sdk::env::{EnvProver, EnvProvingKey};
-use sp1_sdk::{CpuProver, Elf, MockProver, ProveRequest, Prover as _, ProvingKey as _, SP1Stdin};
+use sp1_sdk::{
+    CpuProver, Elf, HashableKey, MockProver, ProveRequest, Prover as _, ProvingKey as _, SP1Proof,
+    SP1ProofWithPublicValues, SP1Stdin,
+};
 
 use crate::config::ProverKind;
 
@@ -31,6 +34,9 @@ impl ProveError {
 
 pub struct Prover {
     sp1: EnvProver,
+    /// Mock proofs contain no real recursion proof, so an aggregator can't
+    /// check them: in mock mode the in-program proof checks are skipped.
+    mock: bool,
     /// Proving keys by program hash. `setup` is expensive and the same
     /// program is often proved many times, so each key is computed once.
     keys: HashMap<String, EnvProvingKey>,
@@ -45,7 +51,7 @@ impl Prover {
             ProverKind::Cpu => EnvProver::Cpu(CpuProver::new().await),
             ProverKind::Cuda => cuda_prover().await?,
         };
-        Ok(Prover { sp1, keys: HashMap::new() })
+        Ok(Prover { sp1, mock: matches!(kind, ProverKind::Mock), keys: HashMap::new() })
     }
 
     /// Executes, proves, verifies. Returns the bincode-serialized
@@ -57,25 +63,57 @@ impl Prover {
         stdin: &[u8],
         mode: ProofMode,
     ) -> Result<Vec<u8>, ProveError> {
-        let stdin: SP1Stdin = bincode::deserialize(stdin)
-            .map_err(|e| ProveError::permanent(format!("stdin is not a serialized SP1Stdin: {e}")))?;
-        let elf = Elf::from(elf);
+        let stdin = parse_stdin(stdin)?;
+        self.prove_stdin(program_hash, Elf::from(elf), stdin, mode).await
+    }
 
-        // 1. Execute first: cheap compared to proving, and catches programs
-        //    that panic before we spend minutes (or GPU money) on them.
-        let started = Instant::now();
-        let (_, report) = self
-            .sp1
-            .execute(elf.clone(), stdin.clone())
-            .await
-            .map_err(|e| ProveError::permanent(format!("program execution failed: {e}")))?;
-        tracing::info!(
-            cycles = report.total_instruction_count(),
-            took_ms = started.elapsed().as_millis() as u64,
-            "program executed"
-        );
+    /// Proves a group's aggregation job. Builds the aggregator input in the
+    /// Orcyn aggregation ABI order, then proves it like any other job:
+    ///
+    /// 1. the requester's part (`requester_stdin`, may be empty)
+    /// 2. the chunk program's verifying key digest (`[u32; 8]`)
+    /// 3. the chunk public values, in chain order (`Vec<Vec<u8>>`)
+    /// + every chunk proof attached as a deferred proof, checked by SP1
+    ///   when the aggregator calls `verify_sp1_proof`.
+    pub async fn aggregate(
+        &mut self,
+        program_hash: &str,
+        elf: Vec<u8>,
+        requester_stdin: &[u8],
+        chunk_program_hash: &str,
+        chunk_elf: Vec<u8>,
+        chunk_proofs: Vec<Vec<u8>>,
+        mode: ProofMode,
+    ) -> Result<Vec<u8>, ProveError> {
+        let mut stdin =
+            if requester_stdin.is_empty() { SP1Stdin::new() } else { parse_stdin(requester_stdin)? };
 
-        // 2. Proving key (cached per program).
+        let chunk_vk = self.proving_key(chunk_program_hash, Elf::from(chunk_elf)).await?.verifying_key().clone();
+        stdin.write(&chunk_vk.hash_u32());
+
+        let mut outputs = Vec::with_capacity(chunk_proofs.len());
+        let mut proofs = Vec::with_capacity(chunk_proofs.len());
+        for (index, bytes) in chunk_proofs.iter().enumerate() {
+            let proof: SP1ProofWithPublicValues = bincode::deserialize(bytes)
+                .map_err(|e| ProveError::permanent(format!("chunk {index}: not an SP1 proof: {e}")))?;
+            outputs.push(proof.public_values.to_vec());
+            match proof.proof {
+                SP1Proof::Compressed(inner) => proofs.push(*inner),
+                _ => return Err(ProveError::permanent(format!("chunk {index}: not a compressed proof"))),
+            }
+        }
+        stdin.write(&outputs);
+        for proof in proofs {
+            stdin.write_proof(proof, chunk_vk.vk.clone());
+        }
+        tracing::info!(chunks = outputs.len(), "aggregator input built");
+
+        self.prove_stdin(program_hash, Elf::from(elf), stdin, mode).await
+    }
+
+    /// Setup is expensive and the same program is often proved many times,
+    /// so each proving key is computed once per program hash.
+    async fn proving_key(&mut self, program_hash: &str, elf: Elf) -> Result<&EnvProvingKey, ProveError> {
         if !self.keys.contains_key(program_hash) {
             let started = Instant::now();
             let pk = self
@@ -86,11 +124,51 @@ impl Prover {
             tracing::info!(took_ms = started.elapsed().as_millis() as u64, "proving key ready");
             self.keys.insert(program_hash.to_string(), pk);
         }
+        Ok(&self.keys[program_hash])
+    }
+
+    async fn prove_stdin(
+        &mut self,
+        program_hash: &str,
+        elf: Elf,
+        stdin: SP1Stdin,
+        mode: ProofMode,
+    ) -> Result<Vec<u8>, ProveError> {
+        let check_deferred = !self.mock;
+
+        // 1. Execute first: cheap compared to proving, and catches programs
+        //    that panic before we spend minutes (or GPU money) on them.
+        let started = Instant::now();
+        let (_, report) = self
+            .sp1
+            .execute(elf.clone(), stdin.clone())
+            .deferred_proof_verification(check_deferred)
+            .await
+            .map_err(|e| ProveError::permanent(format!("program execution failed: {e}")))?;
+        tracing::info!(
+            cycles = report.total_instruction_count(),
+            exit_code = report.exit_code,
+            took_ms = started.elapsed().as_millis() as u64,
+            "program executed"
+        );
+        // A panic inside the program is not an Err from SP1: it shows up as a
+        // non-zero exit code. Such a program can never be proven, so retrying
+        // is pointless. (This is how a rejected aggregation ends, e.g. a chunk
+        // that doesn't link to the previous one.)
+        if report.exit_code != 0 {
+            return Err(ProveError::permanent(format!(
+                "program panicked (exit code {}); see the worker log for its message",
+                report.exit_code
+            )));
+        }
+
+        // 2. Proving key (cached per program).
+        self.proving_key(program_hash, elf).await?;
         let pk = &self.keys[program_hash];
 
         // 3. Prove. This is the slow part.
         let started = Instant::now();
-        let request = self.sp1.prove(pk, stdin);
+        let request = self.sp1.prove(pk, stdin).deferred_proof_verification(check_deferred);
         let proof = match mode {
             ProofMode::Core => request.core().await,
             ProofMode::Compressed => request.compressed().await,
@@ -111,6 +189,11 @@ impl Prover {
             .context("serializing proof")
             .map_err(ProveError::temporary)
     }
+}
+
+fn parse_stdin(bytes: &[u8]) -> Result<SP1Stdin, ProveError> {
+    bincode::deserialize(bytes)
+        .map_err(|e| ProveError::permanent(format!("stdin is not a serialized SP1Stdin: {e}")))
 }
 
 #[cfg(feature = "cuda")]

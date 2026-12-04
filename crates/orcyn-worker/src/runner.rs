@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use orcyn_types::{ClaimedJob, RequestId};
+use orcyn_types::{ClaimedJob, JobKind, RequestId};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
@@ -25,7 +25,13 @@ pub async fn run_job(
     let id = job.request_id;
     // Every log line inside gets these fields. `.instrument` (not `span.enter()`)
     // is the async-safe way: the span follows the future across `.await`s.
-    let span = tracing::info_span!("job", request_id = %id, mode = job.mode.as_str(), attempt = job.attempt);
+    let span = tracing::info_span!(
+        "job",
+        request_id = %id,
+        kind = job.kind.as_str(),
+        mode = job.mode.as_str(),
+        attempt = job.attempt
+    );
     run_job_inner(api, prover, job, heartbeat_every, shutdown)
         .instrument(span)
         .await
@@ -76,6 +82,22 @@ async fn run(
 
     let program = api.program(id).await?;
     let stdin = api.stdin(id).await?;
+
+    // An aggregation job also needs the chunk program (for its verifying key)
+    // and every chunk proof, in chain order.
+    let aggregate_inputs = if job.kind == JobKind::Aggregate {
+        let info = api.chunks(id).await?;
+        let chunk_program = api.chunk_program(id).await?;
+        let mut proofs = Vec::with_capacity(info.chunks as usize);
+        for index in 0..info.chunks {
+            proofs.push(api.chunk_proof(id, index).await?);
+        }
+        tracing::info!(chunks = info.chunks, "downloaded chunk proofs");
+        Some((info.chunk_program_hash, chunk_program, proofs))
+    } else {
+        None
+    };
+
     api.start(id).await?;
     tracing::info!(program_bytes = program.len(), stdin_bytes = stdin.len(), "proving started");
 
@@ -88,7 +110,16 @@ async fn run(
     // Wait for whichever happens first. The other branches are dropped:
     // if the job is lost or we're shutting down, we stop waiting for the proof.
     let outcome = tokio::select! {
-        result = prover.prove(&job.program_hash, program, &stdin, job.mode) => match result {
+        result = async {
+            match aggregate_inputs {
+                Some((chunk_hash, chunk_program, proofs)) => {
+                    prover
+                        .aggregate(&job.program_hash, program, &stdin, &chunk_hash, chunk_program, proofs, job.mode)
+                        .await
+                }
+                None => prover.prove(&job.program_hash, program, &stdin, job.mode).await,
+            }
+        } => match result {
             Ok(proof) => {
                 api.submit(id, proof).await?;
                 Outcome::Submitted

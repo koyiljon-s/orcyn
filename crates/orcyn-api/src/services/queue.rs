@@ -2,7 +2,8 @@
 
 use anyhow::Context;
 use orcyn_types::{
-    ClaimedJob, FailJobRequest, FailJobResponse, HeartbeatResponse, JobStatus, RequestId,
+    ClaimedJob, FailJobRequest, FailJobResponse, GroupChunks, HeartbeatResponse, JobStatus,
+    RequestId,
 };
 use uuid::Uuid;
 
@@ -38,6 +39,7 @@ pub async fn claim(state: &AppState, worker: &AuthedWorker) -> Result<Option<Cla
 
     Ok(Some(ClaimedJob {
         request_id: RequestId(row.id),
+        kind: row.kind.parse().context("invalid kind in database")?,
         mode: row.mode.parse().context("invalid mode in database")?,
         program_hash: row.program_hash,
         attempt: row.attempts,
@@ -66,6 +68,56 @@ pub async fn download_input(
         JobInput::Stdin => keys.stdin_key,
     };
     Ok(state.storage.get(&key).await?)
+}
+
+/// Chunks of the group whose aggregation job this worker holds.
+/// 409 if the worker doesn't hold `id` or it isn't an aggregation job.
+async fn aggregate_inputs(
+    state: &AppState,
+    worker: &AuthedWorker,
+    id: Uuid,
+) -> Result<Vec<queue::AggregateInputRow>, ApiError> {
+    let rows = queue::aggregate_inputs_for_worker(&state.db, id, &worker.worker_id).await?;
+    if rows.is_empty() {
+        return Err(not_held());
+    }
+    Ok(rows)
+}
+
+pub async fn group_chunks(
+    state: &AppState,
+    worker: &AuthedWorker,
+    id: Uuid,
+) -> Result<GroupChunks, ApiError> {
+    let rows = aggregate_inputs(state, worker, id).await?;
+    Ok(GroupChunks {
+        chunk_program_hash: rows[0].program_hash.clone(),
+        chunks: rows.len() as i32,
+    })
+}
+
+pub async fn chunk_program(state: &AppState, worker: &AuthedWorker, id: Uuid) -> Result<Vec<u8>, ApiError> {
+    let rows = aggregate_inputs(state, worker, id).await?;
+    Ok(state.storage.get(&rows[0].elf_key).await?)
+}
+
+pub async fn chunk_proof(
+    state: &AppState,
+    worker: &AuthedWorker,
+    id: Uuid,
+    index: i32,
+) -> Result<Vec<u8>, ApiError> {
+    let rows = aggregate_inputs(state, worker, id).await?;
+    let row = rows
+        .iter()
+        .find(|r| r.chunk_index == index)
+        .ok_or(ApiError::NotFound)?;
+    // The aggregation job is only queued once every chunk is fulfilled.
+    let key = row
+        .proof_key
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("chunk {index} of aggregation job {id} has no proof"))?;
+    Ok(state.storage.get(key).await?)
 }
 
 pub async fn start(state: &AppState, worker: &AuthedWorker, id: Uuid) -> Result<(), ApiError> {

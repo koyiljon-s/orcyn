@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use orcyn_types::{
-    ClaimedJob, FailJobRequest, FailJobResponse, HeartbeatResponse, RequestId, WORKER_ID_HEADER,
+    ClaimedJob, FailJobRequest, FailJobResponse, GroupChunks, HeartbeatResponse, RequestId,
+    WORKER_ID_HEADER,
 };
 use reqwest::{RequestBuilder, Response, StatusCode};
 
@@ -83,6 +84,20 @@ impl ApiClient {
 
     pub async fn stdin(&self, id: RequestId) -> Result<Vec<u8>> {
         self.download(&Self::job_path(id, "stdin")).await
+    }
+
+    /// Aggregation jobs only: what to fetch before proving.
+    pub async fn chunks(&self, id: RequestId) -> Result<GroupChunks> {
+        let response = self.request(reqwest::Method::GET, &Self::job_path(id, "chunks")).send().await?;
+        Ok(check(response).await?.json().await?)
+    }
+
+    pub async fn chunk_program(&self, id: RequestId) -> Result<Vec<u8>> {
+        self.download(&Self::job_path(id, "chunks/program")).await
+    }
+
+    pub async fn chunk_proof(&self, id: RequestId, index: i32) -> Result<Vec<u8>> {
+        self.download(&Self::job_path(id, &format!("chunks/{index}/proof"))).await
     }
 
     async fn download(&self, path: &str) -> Result<Vec<u8>> {
