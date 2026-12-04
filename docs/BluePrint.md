@@ -264,7 +264,7 @@ Questions the measurements must answer:
 
 On one VM the chunks are proven one after another, so the parallel time is **estimated** as `T_execute + max(T_chunk) + T_aggregate`. Session B measures it for real.
 
-**Session B: plain VMs, during the demo week (3–4 h)**: 1 vs 2 vs 4 worker VMs (one worker container each), through the API (job groups). Measures the real wall-clock `T_sharded`, including network and queue overhead, against A2.
+**Session B: plain VMs, during the demo week (3–4 h), runbook `deploy/vm/README.md`**: 1 vs 2 vs 4 worker VMs (one worker container each), through the API (job groups). Measures the real wall-clock `T_sharded`, including network and queue overhead, against A2.
 
 Record for every run: date, machine type, SP1 version, chunks × steps, total cycles, per-chunk prove time, aggregate time, peak RSS, proof size, pass/fail. Raw numbers go into `paper/results/` as CSV.
 
@@ -425,11 +425,13 @@ api_keys(id, account_id, prefix, hash, created_at, revoked_at)
 
 | Date | Work |
 |---|---|
-| 5–6 Dec | Session B on VMs (~4 h in one sitting), ~$2–4 |
-| 7–8 Dec | Rehearsal + backup video |
+| 5–7 Dec | **Session B on VMs** (~4 h in one sitting, ~$2–4): runbook and scripts in `deploy/vm/` |
+| 8 Dec | Full rehearsal of the **live** demo (no video: decided 2026-12-04) |
 | 9–14 Dec | Paper |
 
-**Presentation day:** either the same VMs for ~2 h, or local mock workers plus the recorded real run.
+**Presentation day:** live, on the same VMs (~2 h). Start the real sharded job first (it takes 6–10 min), show the attack and the worker kill while it proves. Local mock workers are the fallback.
+
+**Deferred to after the review (decided 2026-12-04):** GitHub login (API keys are enough for the demo), CLI installer (only if time is left), Kubernetes.
 
 ### Demo script (~5 min)
 1. Landing page and the idea in one diagram

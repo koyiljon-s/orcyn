@@ -108,6 +108,7 @@ pub async fn start(db: &PgPool, id: Uuid, worker_id: &str, lease_secs: f64) -> s
         "UPDATE proof_requests
          SET status = 'proving',
              lease_expires_at = now() + make_interval(secs => $3),
+             started_at = now(),
              updated_at = now()
          WHERE id = $1 AND worker_id = $2 AND status = 'assigned'",
     )
@@ -172,6 +173,7 @@ pub async fn complete(
              proof_key = $3,
              lease_expires_at = NULL,
              error = NULL,
+             finished_at = now(),
              updated_at = now()
          WHERE id = $1 AND worker_id = $2 AND status = 'proving'
          RETURNING kind, group_id",
@@ -207,7 +209,8 @@ pub async fn complete(
             // The aggregation proof *is* the group's proof.
             done.group_fulfilled = sqlx::query_scalar(
                 "UPDATE proof_requests
-                 SET status = 'fulfilled', proof_key = $2, error = NULL, updated_at = now()
+                 SET status = 'fulfilled', proof_key = $2, error = NULL,
+                     finished_at = now(), updated_at = now()
                  WHERE id = $1 AND kind = 'group' AND status = 'proving'
                  RETURNING id",
             )

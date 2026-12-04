@@ -24,3 +24,5 @@ override.tf.json
 # Secrets
 *.tfvars
 !*.tfvars.example
+# Session B secrets and generated inputs
+deploy/vm/.state/
