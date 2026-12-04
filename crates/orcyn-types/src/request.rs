@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{JobStatus, ParseEnumError};
+use crate::{JobKind, JobStatus, ParseEnumError};
 
 /// Unique ID of a proof request.
 ///
@@ -87,6 +87,9 @@ impl FromStr for ProofMode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProofRequest {
     pub id: RequestId,
+    /// `single` or `group`. Missing in JSON from older servers → `single`.
+    #[serde(default)]
+    pub kind: JobKind,
     pub mode: ProofMode,
     pub status: JobStatus,
     /// SHA-256 of the program ELF (hex). Identical programs share a hash.
@@ -119,6 +122,7 @@ mod tests {
         let now = Utc::now();
         let original = ProofRequest {
             id: RequestId::new(),
+            kind: JobKind::Single,
             mode: ProofMode::Groth16,
             status: JobStatus::Queued,
             program_hash: "ab".repeat(32),

@@ -107,11 +107,17 @@ pub async fn submit(
 
     // The lease could still expire between the check above and this update;
     // `complete` re-checks ownership atomically.
-    if !queue::complete(&state.db, id, &worker.worker_id, &proof_key).await? {
-        return Err(not_held());
-    }
+    let done = queue::complete(&state.db, id, &worker.worker_id, &proof_key)
+        .await?
+        .ok_or_else(not_held)?;
 
     tracing::info!(request_id = %id, worker_id = %worker.worker_id, bytes = proof.len(), "proof fulfilled");
+    if let Some(aggregate) = done.aggregate_unlocked {
+        tracing::info!(request_id = %aggregate, "all chunks fulfilled: aggregation job queued");
+    }
+    if let Some(group) = done.group_fulfilled {
+        tracing::info!(request_id = %group, "group fulfilled");
+    }
     Ok(())
 }
 

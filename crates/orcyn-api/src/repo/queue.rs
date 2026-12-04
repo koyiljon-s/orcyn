@@ -5,7 +5,7 @@
 //! the job moved on, the update matches no row and the worker is told so.
 
 use chrono::{DateTime, Utc};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 #[derive(Debug, sqlx::FromRow)]
@@ -36,7 +36,7 @@ pub async fn claim_next(
              updated_at = now()
          WHERE id = (
              SELECT id FROM proof_requests
-             WHERE status = 'queued'
+             WHERE status = 'queued' AND kind <> 'group' -- groups are never proven directly
              ORDER BY created_at
              LIMIT 1
              FOR UPDATE SKIP LOCKED
@@ -109,26 +109,120 @@ pub async fn heartbeat(
     .await
 }
 
-/// proving → fulfilled. Keeps `worker_id` so users can see who proved it.
-pub async fn complete(db: &PgPool, id: Uuid, worker_id: &str, proof_key: &str) -> sqlx::Result<bool> {
-    let result = sqlx::query(
+/// What else changed when a job was completed.
+#[derive(Debug, Default)]
+pub struct Completed {
+    /// A chunk was the last one of its group: this aggregation job is now queued.
+    pub aggregate_unlocked: Option<Uuid>,
+    /// The aggregation job finished: this group is now fulfilled.
+    pub group_fulfilled: Option<Uuid>,
+}
+
+/// proving → fulfilled, plus the job-group rules. Keeps `worker_id` so users
+/// can see who proved it. Returns None if this worker doesn't hold the job.
+///
+/// Runs in one transaction. For a chunk, it locks the group's aggregation row
+/// before checking "are all chunks fulfilled?". Without that lock, two chunks
+/// finishing at the same moment could each still see the other as unfinished
+/// (neither has committed yet), and the aggregation job would never start.
+/// With it, the second transaction waits for the first to commit, then sees
+/// both chunks fulfilled.
+pub async fn complete(
+    db: &PgPool,
+    id: Uuid,
+    worker_id: &str,
+    proof_key: &str,
+) -> sqlx::Result<Option<Completed>> {
+    let mut tx = db.begin().await?;
+
+    let row: Option<(String, Option<Uuid>)> = sqlx::query_as(
         "UPDATE proof_requests
          SET status = 'fulfilled',
              proof_key = $3,
              lease_expires_at = NULL,
              error = NULL,
              updated_at = now()
-         WHERE id = $1 AND worker_id = $2 AND status = 'proving'",
+         WHERE id = $1 AND worker_id = $2 AND status = 'proving'
+         RETURNING kind, group_id",
     )
     .bind(id)
     .bind(worker_id)
     .bind(proof_key)
-    .execute(db)
+    .fetch_optional(&mut *tx)
     .await?;
-    Ok(result.rows_affected() == 1)
+
+    // Not held: returning drops `tx`, which rolls it back (nothing changed anyway).
+    let Some((kind, group_id)) = row else { return Ok(None) };
+
+    let mut done = Completed::default();
+    match (kind.as_str(), group_id) {
+        ("chunk", Some(group)) => {
+            lock_aggregate(&mut tx, group).await?;
+            done.aggregate_unlocked = sqlx::query_scalar(
+                "UPDATE proof_requests
+                 SET status = 'queued', updated_at = now()
+                 WHERE group_id = $1 AND kind = 'aggregate' AND status = 'waiting'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM proof_requests
+                       WHERE group_id = $1 AND kind = 'chunk' AND status <> 'fulfilled'
+                   )
+                 RETURNING id",
+            )
+            .bind(group)
+            .fetch_optional(&mut *tx)
+            .await?;
+        }
+        ("aggregate", Some(group)) => {
+            // The aggregation proof *is* the group's proof.
+            done.group_fulfilled = sqlx::query_scalar(
+                "UPDATE proof_requests
+                 SET status = 'fulfilled', proof_key = $2, error = NULL, updated_at = now()
+                 WHERE id = $1 AND kind = 'group' AND status = 'proving'
+                 RETURNING id",
+            )
+            .bind(group)
+            .bind(proof_key)
+            .fetch_optional(&mut *tx)
+            .await?;
+        }
+        _ => {} // a single job: nothing else to do
+    }
+
+    tx.commit().await?;
+    Ok(Some(done))
+}
+
+/// Locks a group's aggregation row until the transaction ends. Every change to
+/// a group's state takes this lock first, so those changes happen one at a time.
+async fn lock_aggregate(conn: &mut PgConnection, group: Uuid) -> sqlx::Result<()> {
+    sqlx::query("SELECT id FROM proof_requests WHERE group_id = $1 AND kind = 'aggregate' FOR UPDATE")
+        .bind(group)
+        .fetch_optional(conn)
+        .await?;
+    Ok(())
+}
+
+/// A child failed for good: fail the group, and cancel siblings no worker has
+/// started (queued or waiting). Siblings already being proven are left alone;
+/// their results are simply never used. Returns the ids it marked failed.
+async fn fail_group(conn: &mut PgConnection, group: Uuid, reason: &str) -> sqlx::Result<Vec<Uuid>> {
+    lock_aggregate(&mut *conn, group).await?;
+    sqlx::query_scalar(
+        "UPDATE proof_requests
+         SET status = 'failed', error = $2, worker_id = NULL, lease_expires_at = NULL,
+             updated_at = now()
+         WHERE (id = $1 AND kind = 'group' AND status <> 'fulfilled')
+            OR (group_id = $1 AND status IN ('waiting', 'queued'))
+         RETURNING id",
+    )
+    .bind(group)
+    .bind(reason)
+    .fetch_all(conn)
+    .await
 }
 
 /// Worker gave up. Requeues if retryable and attempts remain, else fails.
+/// A child that fails for good fails its whole group (see `fail_group`).
 /// Returns the new status ("queued" / "failed"), or None if not held.
 pub async fn fail(
     db: &PgPool,
@@ -138,7 +232,8 @@ pub async fn fail(
     retryable: bool,
     max_attempts: i32,
 ) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar(
+    let mut tx = db.begin().await?;
+    let row: Option<(String, String, Option<Uuid>)> = sqlx::query_as(
         "UPDATE proof_requests
          SET status = CASE WHEN $4 AND attempts < $5 THEN 'queued' ELSE 'failed' END,
              error = $3,
@@ -146,21 +241,38 @@ pub async fn fail(
              lease_expires_at = NULL,
              updated_at = now()
          WHERE id = $1 AND worker_id = $2 AND status IN ('assigned', 'proving')
-         RETURNING status",
+         RETURNING status, kind, group_id",
     )
     .bind(id)
     .bind(worker_id)
     .bind(error)
     .bind(retryable)
     .bind(max_attempts)
-    .fetch_optional(db)
-    .await
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some((status, kind, group_id)) = row else { return Ok(None) };
+    if let (Some(group), "failed") = (group_id, status.as_str()) {
+        fail_group(&mut tx, group, &format!("{kind} job {id} failed: {error}")).await?;
+    }
+    tx.commit().await?;
+    Ok(Some(status))
+}
+
+/// One job the reaper touched.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Reaped {
+    pub id: Uuid,
+    pub status: String,
+    pub kind: String,
+    pub group_id: Option<Uuid>,
 }
 
 /// Requeues (or fails) every job whose worker stopped heartbeating.
-/// Returns (id, new status) for each job it touched.
-pub async fn reap_expired(db: &PgPool, max_attempts: i32) -> sqlx::Result<Vec<(Uuid, String)>> {
-    sqlx::query_as(
+/// A child that ran out of attempts fails its whole group.
+pub async fn reap_expired(db: &PgPool, max_attempts: i32) -> sqlx::Result<Vec<Reaped>> {
+    let mut tx = db.begin().await?;
+    let reaped: Vec<Reaped> = sqlx::query_as(
         "UPDATE proof_requests
          SET status = CASE WHEN attempts < $1 THEN 'queued' ELSE 'failed' END,
              error = 'worker stopped responding (lease expired)',
@@ -168,9 +280,18 @@ pub async fn reap_expired(db: &PgPool, max_attempts: i32) -> sqlx::Result<Vec<(U
              lease_expires_at = NULL,
              updated_at = now()
          WHERE status IN ('assigned', 'proving') AND lease_expires_at < now()
-         RETURNING id, status",
+         RETURNING id, status, kind, group_id",
     )
     .bind(max_attempts)
-    .fetch_all(db)
-    .await
+    .fetch_all(&mut *tx)
+    .await?;
+
+    for job in &reaped {
+        if let (Some(group), "failed") = (job.group_id, job.status.as_str()) {
+            let reason = format!("{} job {} failed: worker stopped responding", job.kind, job.id);
+            fail_group(&mut tx, group, &reason).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(reaped)
 }

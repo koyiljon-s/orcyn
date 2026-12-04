@@ -7,7 +7,7 @@ use crate::ParseEnumError;
 /// Lifecycle of a proof request.
 ///
 /// ```text
-/// Queued → Assigned → Proving → Fulfilled
+/// Waiting → Queued → Assigned → Proving → Fulfilled
 ///    ▲        │          │
 ///    │        └──────────┴──→ Failed
 ///    └──────── retry ─────────┘
@@ -15,6 +15,8 @@ use crate::ParseEnumError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")] // JSON: "queued", "assigned", ...
 pub enum JobStatus {
+    /// Not claimable yet: an aggregation job whose chunks aren't all fulfilled.
+    Waiting,
     /// Waiting for a worker to claim it.
     Queued,
     /// A worker claimed it but hasn't started proving yet.
@@ -28,11 +30,12 @@ pub enum JobStatus {
 }
 
 impl JobStatus {
-    pub const ALL: [&'static str; 5] = ["queued", "assigned", "proving", "fulfilled", "failed"];
+    pub const ALL: [&'static str; 6] = ["waiting", "queued", "assigned", "proving", "fulfilled", "failed"];
 
     /// The string stored in the database. Matches the JSON (serde) name.
     pub fn as_str(self) -> &'static str {
         match self {
+            JobStatus::Waiting => "waiting",
             JobStatus::Queued => "queued",
             JobStatus::Assigned => "assigned",
             JobStatus::Proving => "proving",
@@ -51,7 +54,9 @@ impl JobStatus {
         use JobStatus::*;
         matches!(
             (self, next),
-            (Queued, Assigned)
+            (Waiting, Queued) // all chunks of its group fulfilled
+                | (Waiting, Failed) // a chunk of its group failed for good
+                | (Queued, Assigned)
                 | (Assigned, Proving)
                 | (Assigned, Queued) // worker lease expired before proving started
                 | (Assigned, Failed) // e.g. download failed, out of retries
@@ -63,12 +68,62 @@ impl JobStatus {
     }
 }
 
+/// What a row in the job table stands for (BluePrint §6, job groups).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobKind {
+    /// One request proven as one job.
+    #[default]
+    Single,
+    /// A request split into chunks. Never proven directly; its proof is the
+    /// aggregation job's proof.
+    Group,
+    /// One piece of a group, proven independently.
+    Chunk,
+    /// Verifies all chunk proofs of a group and checks that they link.
+    Aggregate,
+}
+
+impl JobKind {
+    pub const ALL: [&'static str; 4] = ["single", "group", "chunk", "aggregate"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            JobKind::Single => "single",
+            JobKind::Group => "group",
+            JobKind::Chunk => "chunk",
+            JobKind::Aggregate => "aggregate",
+        }
+    }
+}
+
+impl FromStr for JobKind {
+    type Err = ParseEnumError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "single" => JobKind::Single,
+            "group" => JobKind::Group,
+            "chunk" => JobKind::Chunk,
+            "aggregate" => JobKind::Aggregate,
+            _ => {
+                return Err(ParseEnumError {
+                    kind: "job kind",
+                    value: s.to_string(),
+                    expected: &JobKind::ALL,
+                });
+            }
+        })
+    }
+}
+
 /// Enables `"queued".parse::<JobStatus>()`.
 impl FromStr for JobStatus {
     type Err = ParseEnumError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Ok(match s {
+            "waiting" => JobStatus::Waiting,
             "queued" => JobStatus::Queued,
             "assigned" => JobStatus::Assigned,
             "proving" => JobStatus::Proving,
@@ -98,6 +153,15 @@ mod tests {
             assert_eq!(serde_json::to_string(&status).unwrap(), format!("\"{name}\""));
         }
         assert!("done".parse::<JobStatus>().is_err());
+    }
+
+    #[test]
+    fn kind_as_str_matches_json_and_parses_back() {
+        for name in JobKind::ALL {
+            let kind: JobKind = name.parse().unwrap();
+            assert_eq!(kind.as_str(), name);
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{name}\""));
+        }
     }
 
     #[test]

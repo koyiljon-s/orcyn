@@ -9,7 +9,7 @@ use crate::repo::proof_requests::{self, NewProofRequest};
 use crate::state::AppState;
 
 /// Every ELF file starts with these 4 bytes.
-const ELF_MAGIC: &[u8] = b"\x7fELF";
+pub const ELF_MAGIC: &[u8] = b"\x7fELF";
 
 pub const DEFAULT_LIST_LIMIT: i64 = 20;
 pub const MAX_LIST_LIMIT: i64 = 100;

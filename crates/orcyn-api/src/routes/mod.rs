@@ -5,6 +5,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::state::AppState;
 
+mod groups;
 mod health;
 mod me;
 mod requests;
@@ -27,6 +28,8 @@ pub fn router(state: AppState) -> Router {
                 .layer(upload_limit.clone()),
         )
         .route("/v1/requests/{id}", get(requests::get))
+        .route("/v1/groups", post(groups::create).layer(upload_limit))
+        .route("/v1/groups/{id}", get(groups::get))
         .route("/v1/requests/{id}/proof", get(requests::proof))
         // Workers (worker token)
         .route("/v1/workers/claim", post(workers::claim))

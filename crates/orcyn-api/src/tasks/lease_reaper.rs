@@ -29,8 +29,13 @@ pub fn spawn(state: AppState) {
             ticker.tick().await;
             match repo::queue::reap_expired(&state.db, state.config.max_attempts).await {
                 Ok(reaped) => {
-                    for (id, status) in reaped {
-                        tracing::warn!(request_id = %id, new_status = %status, "lease expired");
+                    for job in reaped {
+                        tracing::warn!(
+                            request_id = %job.id,
+                            kind = %job.kind,
+                            new_status = %job.status,
+                            "lease expired"
+                        );
                     }
                 }
                 // Keep looping: a DB blip shouldn't kill the reaper for good.
