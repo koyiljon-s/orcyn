@@ -2,3 +2,5 @@ experiment,workers,plan,chunks,group_status,end_to_end_s,first_chunk_wait_s,chun
 E4,2,small,2,fulfilled,483.0,43.1,200.4,400.6,0,0.0,239.4,23.5,d3a407a6-8ba7-44c6-97d4-194d0bbdd42b
 E1,4,big,4,fulfilled,812.6,1.1,456.5,1755.0,0,0.1,354.9,40.5,f7b84180-4316-45d0-86d7-1871e484568a
 E2,2,big,4,fulfilled,1176.0,1.4,424.0,1684.9,0,0.0,331.4,42.1,da54cef5-e147-4826-82ae-76c1b1ce3496
+E5,4,kill,4,fulfilled,762.2,0.4,235.4,899.3,1,0.1,331.0,29.8,2db616c7-393b-496c-8153-e096f1538f15
+E6,2,attack,2,failed,,0.9,155.5,310.5,0,0.0,,17.3,98daa1d4-22ef-4bdd-8367-a77b996d4d41

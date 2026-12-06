@@ -12,3 +12,11 @@ E2,chunk,2,orcyn-worker-1,1,fulfilled,425.1,418.7,843.8
 E2,chunk,0,orcyn-worker-1,1,fulfilled,1.4,423.7,425.1
 E2,chunk,3,orcyn-worker-2,1,fulfilled,426.0,418.5,844.5
 E2,chunk,1,orcyn-worker-2,1,fulfilled,2.0,424.0,425.9
+E5,chunk,0,orcyn-worker-1,1,fulfilled,0.4,217.9,218.3
+E5,chunk,1,orcyn-worker-3,1,fulfilled,1.1,233.2,234.2
+E5,chunk,2,orcyn-worker-1,2,fulfilled,218.3,212.9,431.2
+E5,chunk,3,orcyn-worker-4,1,fulfilled,1.7,235.4,237.1
+E5,aggregate,,orcyn-worker-1,1,fulfilled,431.2,331.0,762.2
+E6,chunk,0,orcyn-worker-1,1,fulfilled,0.9,155.5,156.4
+E6,chunk,1,orcyn-worker-2,1,fulfilled,2.0,155.0,157.0
+E6,aggregate,,,1,failed,157.0,,

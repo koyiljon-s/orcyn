@@ -5,7 +5,7 @@ source "$(dirname "$0")/config.sh"
 N=${1:?usage: scale.sh <workers>}
 API_URL=http://$(api_internal_ip):8080
 existing=($(worker_names))
-for i in $(seq 1 "$N"); do
+for ((i = 1; i <= N; i++)); do   # not `seq 1 N`: on macOS `seq 1 0` counts down
   name=orcyn-worker-$i
   if [[ " ${existing[*]-} " != *" $name "* ]]; then
     echo "creating $name ($WORKER_TYPE, Spot)"

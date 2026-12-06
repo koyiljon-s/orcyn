@@ -12,6 +12,9 @@ Working notes for the whitepaper **"Orcyn: Parallel Zero-Knowledge Proving Acros
 | `results/session-a.csv` | Raw measurements, one row per run (Session A, 2026-12-02) |
 | `results/session-a-notes.md` | Session A table, findings, open questions |
 | `results/session-a-logs.tgz` | Full logs of every run |
+| `results/session-b.csv`, `session-b-jobs.csv`, `session-b-single.csv` | Session B (2026-12-06): per experiment, per job, and the single 128 GB run |
+| `results/session-b-notes.md` | Session B table, findings, problems met |
+| `results/session-b-logs/` | Worker logs, raw job rows and memory peaks per experiment |
 
 ## Claims and evidence
 
@@ -20,12 +23,13 @@ Every claim in the paper must point to evidence. **Status:** ✅ measured · �
 | # | Claim | Evidence | Status |
 |---|---|---|---|
 | C1 | One job can be proven by several independent provers and combined into one proof. | A1, A2–A3b, B2: aggregation OK, end state = single run | ✅ |
-| C2 | Soundness: the aggregator rejects gaps, overlaps and reordering. | A4b (reorder) rejected; execute-mode tests | ✅ (gaps/overlaps tested in execute mode only) |
-| C3 | Untrusted checkpoints: a wrong checkpoint gives no proof, never a false proof. | A4a: both chunk proofs valid, aggregation refused | ✅ |
+| C2 | Soundness: the aggregator rejects gaps, overlaps and reordering. | A4b (reorder) rejected; E6 through the API; execute-mode tests | ✅ (gaps/overlaps tested in execute mode only) |
+| C3 | Untrusted checkpoints: a wrong checkpoint gives no proof, never a false proof. | A4a, and E6 through the full system: both chunk proofs valid, group failed, no proof | ✅ |
 | C4 | No proof theft: the prover id is bound into each chunk's public values. | Design (`ChunkOutput.prover`) | ⬜ argued, not demonstrated |
-| C5 | Liveness: a silent prover loses its lease and the chunk is reassigned. | Implemented in `orcyn-api` for single jobs; tested end to end | ✅ for jobs · ⬜ for chunk jobs (needs job groups) |
-| C6 | **Capacity:** sharding proves jobs that do not fit in one machine's memory. | B1 (26.6M cycles) and B3 (13.3M) OOM at 62 GB as single proofs; B2 proved 26.6M cycles as 4 chunks | ✅ **strongest result** |
-| C7 | Speed-up for large jobs. | B2 est. parallel 755 s vs extrapolated single 1,335 s ≈ 1.8× | 🟡 both sides estimated |
+| C5 | Liveness: a silent prover loses its lease and the chunk is reassigned. | E5: worker killed mid-chunk, chunk requeued and proven by another worker (attempt 2), group fulfilled; cost ≈ 190 s | ✅ |
+| C6 | **Capacity:** sharding proves jobs that do not fit in one machine's memory. | B1/B3 OOM at 62 GB; E7: single proof of 26.6M cycles needs **101 GB**; E1: 4 chunks, ≤ 41 GB per prover | ✅ **strongest result** |
+| C7 | Speed-up for large jobs. | 26.6M cycles: 1 prover 1,355 s (E7), 2 provers 1,176 s (E2), 4 provers 813 s (E1) → **1.67×** | ✅ measured (one run each) |
+| C10 | Coordination overhead is negligible. | E1: first claim 1.1 s after request, aggregate claimed 0.1 s after last chunk | ✅ |
 | C8 | Splitting is slower for small jobs; there is a break-even size. | A2 vs A3a/A3b: 0.56× and 0.48× | ✅ |
 | C9 | Execution (planning checkpoints) is negligible next to proving. | `execute_s` 0.03–1.06 s vs proofs of 150–420 s | ✅ |
 
@@ -45,6 +49,17 @@ All from Session A (`n2-highmem-8`, 8 vCPU, 62 GB, SP1 6.10.0, CPU prover, compr
 - **Execution:** 0.03 s (100 steps) to 1.06 s (40,000 steps).
 - **Cost of the entire session:** < $1 (Spot VM, ~2 h).
 
+## Numbers to cite: Session B
+
+Separate VMs through the API (`n2-highmem-8` workers, 64 GB; E7 on 8 vCPU / 128 GB). Details: `results/session-b-notes.md`.
+
+- **26.6M cycles end to end:** 1 prover 1,355 s · 2 provers 1,176 s · 4 provers **813 s (1.67×)**.
+- **E1 breakdown:** slowest chunk 457 s + aggregation 355 s; queue waits 1.1 s + 0.1 s.
+- **Single-proof model check:** predicted 1,335 s, measured 1,355 s (1.5% off).
+- **Peak memory:** single 26.6M-cycle proof 100.8 GB; per prover with 4 chunks ≤ 40.5 GB.
+- **Failure recovery (E5):** killed worker's chunk redone as attempt 2; ≈ 190 s added.
+- **Attack (E6):** chunk proofs valid, aggregation refused, group `failed`.
+
 ## Performance model, fitted
 
 ```
@@ -56,6 +71,7 @@ T_agg(k)         ≈ 175 s + ~38 s·k               (fit to k = 1, 2, 4; rough)
 - The fixed cost `a` appears on both sides and cancels. Splitting pays off when `b·c·(1 − 1/k) > T_agg(k) + T_exec`, i.e. the proving work saved exceeds the aggregation cost.
   - With the fit, the break-even is ≈ **11M cycles for k = 2** and ≈ **9.6M for k = 4**.
 - **Caveat:** 3–4 points per fit, one machine type. Present it as an estimate.
+- **Check:** E7 (26.6M cycles) matched `T_single` within 1.5%. The sharded estimate for E1 was 755 s against 813 s measured (+8%): chunks and aggregation ran a bit slower on separate VMs.
 
 ## Figures to make
 
@@ -73,8 +89,8 @@ T_agg(k)         ≈ 175 s + ~38 s·k               (fit to k = 1, 2, 4; rough)
 
 ## Limitations and threats to validity (be upfront)
 
-- **Parallel time is estimated, not measured.** Chunks ran one after another on one VM. Session B (separate VMs) must measure it.
-- **Speed-up is extrapolated.** No single prover with ≥128 GB was run.
+- **One run per configuration** in Session B; no error bars. Chunk times on identical VMs varied ≈ 7%.
+- **In E5 the chunk waited for a free worker**, not the lease expiry, because all workers were busy.
 - **One workload:** a SHA-256 hash chain, which splits perfectly. Real programs (rollups) need state passed between chunks.
 - **One machine type, CPU only, compressed proofs only.** No GPU, no Groth16/Plonk wrapping measured.
 - **Tree aggregation** is designed but not implemented.
@@ -91,13 +107,14 @@ T_agg(k)         ≈ 175 s + ~38 s·k               (fit to k = 1, 2, 4; rough)
 
 ## Still to measure
 
-- [ ] B1 for real on a ≥128 GB VM (`n2-highmem-16`): replaces the 1.8× extrapolation.
-- [ ] Session B (plain VMs, 5–6 Dec): true parallel time for 1 / 2 / 4 provers via the API, including queue and network overhead.
-- [ ] Liveness with chunk jobs: kill a worker mid-chunk, show reassignment.
+- [x] B1 for real on a 128 GB VM: E7, 1,355 s (replaces the 1.8× extrapolation; real speed-up 1.67×).
+- [x] Session B (separate VMs, 6 Dec): parallel time for 1 / 2 / 4 provers via the API.
+- [x] Liveness with chunk jobs: E5.
+- [ ] Optional: repeat E1/E7 for error bars; GPU provers (future work).
 - [ ] Where the aggregator's cycles go.
 
 ## Before writing
 
 - [ ] Re-read the abstract in Overleaf: it was drafted before these results.
-  - Make sure it doesn't claim a measured speed-up.
+  - The speed-up is now measured: 1.67× (not the earlier 1.8× estimate).
   - Consider leading with the **capacity** result (C6).
