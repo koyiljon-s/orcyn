@@ -7,9 +7,12 @@
 #   ORCYN_VERSION=v0.1.0          a specific release (default: latest)
 #   ORCYN_INSTALL_DIR=~/bin       where to put the binary (default: ~/.orcyn/bin)
 #   ORCYN_DOWNLOAD_URL=...        download from a mirror instead of GitHub Releases
+#   ORCYN_NO_MODIFY_PATH=1        don't add orcyn to your shell's PATH
 #
-# Downloads a prebuilt binary from GitHub Releases, checks its SHA-256, and
-# copies it into ORCYN_INSTALL_DIR. Nothing else on your system is changed.
+# Downloads a prebuilt binary from GitHub Releases, checks its SHA-256, copies it
+# into ORCYN_INSTALL_DIR, and adds that folder to PATH in your shell's startup
+# file (~/.zshrc, ~/.bashrc / ~/.bash_profile, fish config or ~/.profile).
+# Nothing else on your system is changed.
 set -eu
 
 REPO=koyiljon-s/orcyn
@@ -57,15 +60,28 @@ chmod 755 "$INSTALL_DIR/orcyn"
 
 echo "Installed $("$INSTALL_DIR/orcyn" --version) to $INSTALL_DIR/orcyn"
 
-case ":$PATH:" in
-  *":$INSTALL_DIR:"*) ;;
-  *)
-    case "${SHELL:-}" in */zsh) rc="$HOME/.zshrc" ;; */bash) rc="$HOME/.bashrc" ;; *) rc="your shell profile" ;; esac
-    echo
-    echo "Add orcyn to your PATH (then open a new terminal):"
-    echo "  echo 'export PATH=\"$INSTALL_DIR:\$PATH\"' >> $rc"
-    ;;
+# Add the install folder to PATH for future shells (once; idempotent).
+path_line="export PATH=\"$INSTALL_DIR:\$PATH\""
+case "${SHELL:-}" in
+  */zsh)  rc="$HOME/.zshrc" ;;
+  */bash) if [ "$(uname -s)" = Darwin ]; then rc="$HOME/.bash_profile"; else rc="$HOME/.bashrc"; fi ;;
+  */fish) rc="$HOME/.config/fish/config.fish"; path_line="fish_add_path \"$INSTALL_DIR\"" ;;
+  *)      rc="$HOME/.profile" ;;
 esac
+
+on_path=no
+case ":$PATH:" in *":$INSTALL_DIR:"*) on_path=yes ;; esac
+
+if [ "${ORCYN_NO_MODIFY_PATH:-}" = 1 ]; then
+  [ "$on_path" = yes ] || { echo; echo "Add orcyn to your PATH:"; echo "  $path_line"; }
+elif [ -f "$rc" ] && { grep -qF "$INSTALL_DIR" "$rc" || { [ "$INSTALL_DIR" = "$HOME/.orcyn/bin" ] && grep -qF '.orcyn/bin' "$rc"; }; }; then
+  [ "$on_path" = yes ] || { echo; echo "orcyn is already in $rc. Open a new terminal (or run: . $rc)."; }
+else
+  mkdir -p "$(dirname "$rc")"
+  printf '\n# orcyn CLI (added by https://orcyn.xyz/install.sh)\n%s\n' "$path_line" >> "$rc"
+  echo "Added $INSTALL_DIR to PATH in $rc"
+  [ "$on_path" = yes ] || { echo; echo "Open a new terminal, or run this to use orcyn right away:"; echo "  . $rc"; }
+fi
 
 echo
 echo "Get started:"

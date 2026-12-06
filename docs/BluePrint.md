@@ -320,7 +320,7 @@ cargo install --git https://github.com/koyiljon-s/orcyn orcyn-cli   # from sourc
 ```
 
 - **Release:** pushing a tag `vX.Y.Z` (must equal `version` in the root `Cargo.toml`) runs `.github/workflows/release-cli.yml`. It builds `orcyn` for `aarch64-apple-darwin`, `x86_64-apple-darwin` (cross-compiled on Apple Silicon), `x86_64-unknown-linux-gnu` (Ubuntu 22.04, older glibc) and `aarch64-unknown-linux-gnu`, then publishes `orcyn-<target>.tar.gz` + `.sha256` as a GitHub Release.
-- **Installer:** `web/public/install.sh`, served at `orcyn.xyz/install.sh` by the landing-page Worker. Detects OS/CPU, downloads from the latest release (or `ORCYN_VERSION`), **verifies the SHA-256**, installs to `~/.orcyn/bin` (or `ORCYN_INSTALL_DIR`), prints the PATH line. Nothing else is changed.
+- **Installer:** `web/public/install.sh`, served at `orcyn.xyz/install.sh` by the landing-page Worker. Detects OS/CPU, downloads from the latest release (or `ORCYN_VERSION`), **verifies the SHA-256**, installs to `~/.orcyn/bin` (or `ORCYN_INSTALL_DIR`), and adds that folder to PATH in the shell startup file (`~/.zshrc`, `~/.bash_profile`/`~/.bashrc`, fish config or `~/.profile`) once; `ORCYN_NO_MODIFY_PATH=1` skips it.
 - Chosen over cargo-dist (2026-12-06): two short files we fully understand, no extra tool.
 - **Login:** `orcyn login --api <url>` saves the API address and key to `~/.config/orcyn/credentials` (600). Flags/env (`--api`, `ORCYN_API_URL`, `ORCYN_API_KEY`) override it.
 - Not yet: code signing/notarization (curl downloads aren't quarantined on macOS, so unsigned binaries run), Homebrew tap, Windows.
