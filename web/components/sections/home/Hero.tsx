@@ -1,4 +1,5 @@
 import Container from "@/components/layouts/Container";
+import InstallCommand from "@/components/sections/home/InstallCommand";
 import { Monolith } from "@/components/sections/home/Monolith";
 import { Tag } from "@/components/sections/home/Panel";
 import Planet from "@/components/sections/home/Planet";
@@ -28,6 +29,7 @@ export default function Hero() {
                 <Tag key={name}>{name}</Tag>
               ))}
             </div>
+            <InstallCommand />
           </div>
           <div className="min-w-0">
             <WaitlistForm source="hero" />

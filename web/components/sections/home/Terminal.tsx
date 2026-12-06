@@ -1,5 +1,5 @@
 /**
- * Animated terminal showing the `orcyn prove` flow.
+ * Animated terminal showing the install + `orcyn prove` flow.
  *
  * Pure CSS animation (no client JavaScript): every line is in the HTML from
  * the start and fades in after its delay. With "reduce motion" turned on, the
@@ -9,6 +9,8 @@
 type Line = { text: string; tone?: "command" | "ok" | "muted" };
 
 const lines: Line[] = [
+  { text: "$ curl -fsSL https://orcyn.xyz/install.sh | sh", tone: "command" },
+  { text: "✓ installed orcyn 0.1.0", tone: "ok" },
   { text: "$ orcyn prove --elf fibonacci --stdin stdin.bin --mode groth16", tone: "command" },
   { text: "✓ uploaded program 98 KB  ·  request 3f9a2c1e", tone: "ok" },
   { text: "  status   queued", tone: "muted" },
@@ -33,7 +35,7 @@ function LineText({ line }: { line: Line }) {
     // "$ orcyn prove --flag value": pink prompt, blue flags.
     return (
       <>
-        {line.text.split(/(^\$|\s-{1,2}[a-z]+)/).map((part, i) => {
+        {line.text.split(/(^\$|\s-{1,2}[a-zA-Z]+)/).map((part, i) => {
           const tone = part === "$" ? "text-pink" : /^\s-/.test(part) ? "text-sky" : "text-white";
           return (
             <span key={i} className={tone}>
