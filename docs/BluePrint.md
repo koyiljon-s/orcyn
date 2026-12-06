@@ -314,14 +314,15 @@ orcyn usage
 ### Installation
 
 ```
-curl -fsSL https://orcyn.xyz/install.sh | bash   # primary
-cargo install orcyn-cli                          # alternative
-brew install orcyn/tap/orcyn                     # alternative (later)
+curl -fsSL https://orcyn.xyz/install.sh | sh                 # primary
+cargo install --git https://github.com/koyiljon-s/orcyn orcyn-cli   # from source
 ```
 
-- Releases are built with **cargo-dist**: cross-compiled binaries, GitHub Releases, checksums, a generated `install.sh`.
-- `orcyn.xyz/install.sh` redirects to the installer in the latest GitHub release.
-- The CLI checks for the SP1 toolchain only when it's needed (local proving or building programs) and tells the user to run `sp1up`.
+- **Release:** pushing a tag `vX.Y.Z` (must equal `version` in the root `Cargo.toml`) runs `.github/workflows/release-cli.yml`. It builds `orcyn` for `aarch64-apple-darwin`, `x86_64-apple-darwin` (cross-compiled on Apple Silicon), `x86_64-unknown-linux-gnu` (Ubuntu 22.04, older glibc) and `aarch64-unknown-linux-gnu`, then publishes `orcyn-<target>.tar.gz` + `.sha256` as a GitHub Release.
+- **Installer:** `web/public/install.sh`, served at `orcyn.xyz/install.sh` by the landing-page Worker. Detects OS/CPU, downloads from the latest release (or `ORCYN_VERSION`), **verifies the SHA-256**, installs to `~/.orcyn/bin` (or `ORCYN_INSTALL_DIR`), prints the PATH line. Nothing else is changed.
+- Chosen over cargo-dist (2026-12-06): two short files we fully understand, no extra tool.
+- **Login:** `orcyn login --api <url>` saves the API address and key to `~/.config/orcyn/credentials` (600). Flags/env (`--api`, `ORCYN_API_URL`, `ORCYN_API_KEY`) override it.
+- Not yet: code signing/notarization (curl downloads aren't quarantined on macOS, so unsigned binaries run), Homebrew tap, Windows.
 
 ---
 
@@ -431,7 +432,7 @@ api_keys(id, account_id, prefix, hash, created_at, revoked_at)
 
 **Presentation day:** live, on the same VMs (~2 h). Start the real sharded job first (it takes 6–10 min), show the attack and the worker kill while it proves. Local mock workers are the fallback.
 
-**Deferred to after the review (decided 2026-12-04):** GitHub login (API keys are enough for the demo), CLI installer (only if time is left), Kubernetes.
+**Deferred to after the review (decided 2026-12-04):** GitHub login (API keys are enough for the demo), Kubernetes. **CLI installer built 2026-12-06** (during Session B).
 
 ### Demo script (~5 min)
 1. Landing page and the idea in one diagram
@@ -444,7 +445,7 @@ api_keys(id, account_id, prefix, hash, created_at, revoked_at)
 
 ### After the professor review
 - **Kubernetes on GKE**: manifests for Postgres, API (with a persistent disk), workers, Secrets; Spot high-memory node pool (moved here from the demo plan on 2026-12-04)
-- CLI install via cargo-dist + `orcyn.xyz/install.sh`; `orcyn-sdk` (the CLI itself is done)
+- `orcyn-sdk` (CLI and its installer are done)
 - Deploy the API permanently to `api.orcyn.xyz`
 - YC demo video
 

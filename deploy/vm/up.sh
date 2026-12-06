@@ -11,15 +11,15 @@ mkdir -p "$STATE"; chmod 700 "$STATE"
 # Your laptop may reach the API port; nothing else from the internet.
 MYIP=$(curl -sf https://checkip.amazonaws.com | tr -d '[:space:]')
 if gcloud --project $PROJECT compute firewall-rules describe orcyn-api-laptop >/dev/null 2>&1; then
-  g compute firewall-rules update orcyn-api-laptop --source-ranges "$MYIP/32"
+  gq compute firewall-rules update orcyn-api-laptop --source-ranges "$MYIP/32"
 else
-  g compute firewall-rules create orcyn-api-laptop --network default --allow tcp:8080 \
+  gq compute firewall-rules create orcyn-api-laptop --network default --allow tcp:8080 \
     --source-ranges "$MYIP/32" --target-tags orcyn-api
 fi
 
 if ! gcloud --project $PROJECT compute instances describe $API_VM --zone $ZONE >/dev/null 2>&1; then
   echo "creating $API_VM ($API_TYPE)"
-  g compute instances create $API_VM --zone $ZONE --machine-type $API_TYPE \
+  gq compute instances create $API_VM --zone $ZONE --machine-type $API_TYPE \
     --image-family cos-stable --image-project cos-cloud --boot-disk-size 20GB \
     --scopes cloud-platform --tags orcyn-api --labels orcyn-role=api \
     --metadata-from-file startup-script="$HERE/api-startup.sh" \

@@ -14,13 +14,31 @@ OUT=$ROOT/paper/results; LOGS=$OUT/session-b-logs/$ID; mkdir -p "$LOGS"
 
 echo "== $ID: $(basename "$PLAN") on $N worker(s)"
 "$HERE/workers.sh" active "$N"
-sleep 5
+# Submit only once every active worker has finished starting (SP1 setup takes ~50 s),
+# so the measured time doesn't include worker start-up.
+for vm in $(worker_names); do
+  [ "${vm##*-}" -le "$N" ] || continue
+  until on $vm 'docker logs --since $(docker inspect -f {{.State.StartedAt}} worker) worker 2>&1 | grep -q "worker ready"'; do sleep 5; done
+done
+echo "workers ready"
 G=$("$ORCYN" prove-group "$PLAN" | awk '/submitted group/{print $3}')
 echo "group $G"
 if [ "${4:-}" = kill ]; then
   ( sleep "$6"; echo; "$HERE/workers.sh" kill "$5" ) &
 fi
-"$ORCYN" status "$G" --watch || true
+if [ -t 1 ]; then
+  "$ORCYN" status "$G" --watch || true
+else
+  # In a log file: print the status only when a job changes, every 5 s.
+  last=""
+  while :; do
+    s=$("$ORCYN" status "$G" 2>&1 || true)
+    body=$(echo "$s" | sed 1d)
+    if [ "$body" != "$last" ]; then echo "--- $(date +%H:%M:%S)"; echo "$s"; last=$body; fi
+    case "$(echo "$s" | head -1 | awk '{print $3}')" in fulfilled|failed) break;; esac
+    sleep 5
+  done
+fi
 wait
 
 # Per-job timings straight from the database (columns from migration 0005).

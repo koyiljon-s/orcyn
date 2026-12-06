@@ -32,7 +32,6 @@ source deploy/vm/env.sh            # orcyn CLI now talks to the VM
 P=deploy/vm/.state/plans
 deploy/vm/run.sh E1 4 $P/big       # 4 × 10,000 steps (26.6M cycles) on 4 workers   ~13 min
 deploy/vm/run.sh E2 2 $P/big       # same job on 2 workers                          ~22 min
-deploy/vm/run.sh E3 1 $P/big       # same job on 1 worker (sequential baseline)     ~36 min
 deploy/vm/run.sh E4 2 $P/small     # 2 × 2,000 (A3a) on 2 workers: small-job cost   ~7 min
 deploy/vm/run.sh E5 4 $P/kill kill 2 90   # 4 × 2,500; worker 2 killed at 90 s       ~10 min
 deploy/vm/run.sh E6 2 $P/attack    # bad checkpoint: must fail, no proof            ~5 min

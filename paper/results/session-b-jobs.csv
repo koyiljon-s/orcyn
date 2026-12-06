@@ -1,0 +1,9 @@
+experiment,kind,chunk_index,worker,attempts,status,wait_s,prove_s,finished_after_s
+E4,aggregate,,orcyn-worker-2,1,fulfilled,243.5,239.4,483.0
+E4,chunk,1,orcyn-worker-1,1,fulfilled,43.2,200.2,243.4
+E4,chunk,0,orcyn-worker-2,1,fulfilled,43.1,200.4,243.5
+E1,chunk,1,orcyn-worker-4,1,fulfilled,1.1,456.5,457.6
+E1,chunk,0,orcyn-worker-2,1,fulfilled,1.1,424.7,425.8
+E1,chunk,2,orcyn-worker-3,1,fulfilled,1.6,449.2,450.8
+E1,chunk,3,orcyn-worker-1,1,fulfilled,1.8,424.6,426.4
+E1,aggregate,,orcyn-worker-4,1,fulfilled,457.6,354.9,812.6

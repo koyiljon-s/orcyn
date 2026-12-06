@@ -11,7 +11,7 @@ STATE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.state   # secrets + plans, 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 
-g() { gcloud --project "$PROJECT" "$@" 2>&1 | grep -v 'environment' ; return "${PIPESTATUS[0]}"; }
+gq() { gcloud --project "$PROJECT" "$@" 2>&1 | grep -v 'environment' ; return "${PIPESTATUS[0]}"; }
 worker_names() { gcloud --project "$PROJECT" compute instances list --filter='labels.orcyn-role=worker' --format='value(name)' 2>/dev/null | sort; }
 api_ip() { gcloud --project "$PROJECT" compute instances describe "$API_VM" --zone "$ZONE" --format='value(networkInterfaces[0].accessConfigs[0].natIP)' 2>/dev/null; }
 api_internal_ip() { gcloud --project "$PROJECT" compute instances describe "$API_VM" --zone "$ZONE" --format='value(networkInterfaces[0].networkIP)' 2>/dev/null; }

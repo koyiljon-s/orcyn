@@ -9,7 +9,7 @@ for i in $(seq 1 "$N"); do
   name=orcyn-worker-$i
   if [[ " ${existing[*]-} " != *" $name "* ]]; then
     echo "creating $name ($WORKER_TYPE, Spot)"
-    g compute instances create $name --zone $ZONE --machine-type $WORKER_TYPE \
+    gq compute instances create $name --zone $ZONE --machine-type $WORKER_TYPE \
       --provisioning-model SPOT --instance-termination-action DELETE \
       --image-family cos-stable --image-project cos-cloud --boot-disk-size 20GB \
       --scopes cloud-platform --labels orcyn-role=worker \
@@ -21,7 +21,7 @@ wait
 for name in "${existing[@]-}"; do
   [ -z "$name" ] && continue
   i=${name##*-}
-  if [ "$i" -gt "$N" ]; then echo "deleting $name"; g compute instances delete $name --zone $ZONE --quiet & fi
+  if [ "$i" -gt "$N" ]; then echo "deleting $name"; gq compute instances delete $name --zone $ZONE --quiet & fi
 done
 wait
 echo "workers: $(worker_names | tr '\n' ' ')"

@@ -1,0 +1,74 @@
+# Builds the `orcyn` CLI for macOS and Linux and publishes a GitHub Release
+# when a version tag is pushed:
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# The tag must match `version` in the root Cargo.toml. Users install with
+#   curl -fsSL https://orcyn.xyz/install.sh | sh
+# which downloads orcyn-<target>.tar.gz from the latest release and checks its sha256.
+
+name: Release CLI
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # to create the release
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin,      os: macos-14 }
+          - { target: x86_64-apple-darwin,       os: macos-14 }        # cross-compiled from Apple Silicon
+          - { target: x86_64-unknown-linux-gnu,  os: ubuntu-22.04 }    # older glibc = runs on more distros
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches Cargo.toml version
+        shell: bash
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"; exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked -p orcyn-cli --target ${{ matrix.target }}
+
+      - name: Package
+        shell: bash
+        run: |
+          name=orcyn-${{ matrix.target }}.tar.gz
+          tar czf "$name" -C target/${{ matrix.target }}/release orcyn
+          shasum -a 256 "$name" > "$name.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orcyn-${{ matrix.target }}
+          path: orcyn-${{ matrix.target }}.tar.gz*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --title "orcyn $GITHUB_REF_NAME" --generate-notes

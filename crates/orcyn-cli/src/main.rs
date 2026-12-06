@@ -24,9 +24,9 @@ use crate::api::Client;
 #[derive(Parser)]
 #[command(name = "orcyn", version, about = "Orcyn prover network client")]
 struct Cli {
-    /// API base URL.
-    #[arg(long, global = true, env = "ORCYN_API_URL", default_value = "http://localhost:8080")]
-    api: String,
+    /// API base URL. Default: the one saved by `orcyn login --api`, else http://localhost:8080.
+    #[arg(long, global = true, env = "ORCYN_API_URL")]
+    api: Option<String>,
     /// API key. Default: the one saved by `orcyn login`.
     #[arg(long, global = true, env = "ORCYN_API_KEY", hide_env_values = true)]
     key: Option<String>,
@@ -36,7 +36,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Save your API key (reads it from stdin, so it doesn't land in shell history).
+    /// Save your API key, and optionally the API address (`--api`).
+    /// Reads the key from stdin, so it doesn't land in shell history.
     Login,
     /// Submit one proof request.
     Prove {
@@ -86,13 +87,13 @@ enum Cmd {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     if let Cmd::Login = cli.cmd {
-        return credentials::login();
+        return credentials::login(cli.api);
     }
-    let key = match cli.key {
-        Some(k) => k,
-        None => credentials::load()?,
-    };
-    let client = Client::new(&cli.api, &key)?;
+    // Flags and environment variables win over what `orcyn login` saved.
+    let saved = credentials::load();
+    let api = cli.api.or(saved.api_url).unwrap_or_else(|| "http://localhost:8080".to_string());
+    let key = cli.key.or(saved.api_key).context("no API key: run `orcyn login` or set ORCYN_API_KEY")?;
+    let client = Client::new(&api, &key)?;
 
     match cli.cmd {
         Cmd::Login => unreachable!(),
