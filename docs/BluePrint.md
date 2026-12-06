@@ -37,8 +37,8 @@ so no rewrite is needed.
   - Develop on the MacBook (8 GB RAM: execute + mock proofs); **real proofs on Spot CPU machines** created per session and deleted after
   - Safety rails: budget alert, VMs with an automatic delete time, everything labelled `orcyn`, check nothing is left running after each session
   - Landing page on Cloudflare's free plan
-- **Orchestration:** GKE (Kubernetes) for the demo cluster, deployed with plain manifests or Helm
-- **Infrastructure as code:** Terraform (`google` provider), so the cluster can be created and destroyed in minutes
+- **Orchestration:** demo on plain GCP VMs with Docker (`deploy/vm/` scripts, created and deleted per session). GKE (Kubernetes) after the review, with plain manifests or Helm
+- **Infrastructure as code:** shell scripts + `gcloud` for now; Terraform only if the setup grows (the unused `infra/terraform` was removed 2026-12-06)
 - **Database:** PostgreSQL, also the job queue (`FOR UPDATE SKIP LOCKED`). Demo cluster: a simple Postgres container (data is throwaway). CloudNativePG with backups later. Local dev: `deploy/local/docker-compose.yml`
 - **Artifacts:** local disk in development and in the demo cluster (a volume); GCS later
 - **Redis:** not used in Phase 1; add only if needed
@@ -66,39 +66,40 @@ so no rewrite is needed.
 orcyn/
 ├── Cargo.toml                  # Rust workspace root (excludes programs/)
 ├── crates/
-│   ├── orcyn-types/            # Shared types: ProofRequest, JobStatus, ProofMode, worker protocol
+│   ├── orcyn-types/            # Shared types: ProofRequest, JobStatus, JobKind, ProofGroup, worker protocol
 │   ├── orcyn-api/              # Axum server + orcyn-admin binary
 │   │   ├── .env.example
-│   │   ├── migrations/         # SQL migrations (sqlx), run on startup
+│   │   ├── migrations/         # SQL migrations (sqlx), run on startup (0005: job timing)
+│   │   ├── tests/              # job_groups.rs: queue rules against real Postgres
 │   │   └── src/
 │   │       ├── main.rs, lib.rs, config.rs, state.rs, error.rs, db.rs, storage.rs
 │   │       ├── auth/           # AuthedAccount (API key), AuthedWorker (worker token)
-│   │       ├── routes/         # /health, /ready, /v1/me, /v1/requests, /v1/workers/*
-│   │       ├── services/       # keys, requests, queue (business rules)
+│   │       ├── routes/         # /health, /ready, /v1/me, /v1/requests, /v1/groups, /v1/workers/*
+│   │       ├── services/       # keys, requests, groups, queue (business rules)
 │   │       ├── repo/           # Postgres queries
 │   │       ├── tasks/          # lease_reaper (background task)
 │   │       └── bin/admin.rs    # orcyn-admin create-key
-│   ├── orcyn-worker/           # Claims jobs, proves with SP1 (mock|cpu|cuda), submits proofs
+│   ├── orcyn-worker/           # Claims jobs, proves with SP1 (mock|cpu|cuda), aggregates groups, submits
 │   │   ├── .env.example
 │   │   └── src/                # main, config, api (client), prover (sp1), runner (one job)
-│   ├── orcyn-sdk/              # Rust client library used by users & CLI (next)
-│   └── orcyn-cli/              # `orcyn` binary: login, prove, status, download (next)
-├── programs/
+│   └── orcyn-cli/              # `orcyn`: login, prove, prove-group, status --watch, download, list
+├── programs/                   # SP1 programs, each its own workspace
 │   ├── fibonacci/              # SP1 template: lib/, program/ (guest), script/ (host + stdin tool)
-│   └── hashchain/              # (next) chunk program + aggregator program for sharded proving
+│   └── hashchain/              # sharding workload: lib, chunk, aggregator, script (execute|prove|plan)
 ├── deploy/
-│   ├── docker/
-│   │   ├── api.Dockerfile
-│   │   └── worker.Dockerfile   # one Dockerfile; CPU build for GKE, CUDA build for RunPod/GPU
-│   ├── helm/orcyn/             # api, cpu worker, ingress, config, secrets
+│   ├── docker/                 # api.Dockerfile, worker.Dockerfile (multi-stage, non-root)
+│   ├── cloudbuild.yaml         # builds both images on Cloud Build → Artifact Registry
+│   ├── vm/                     # Session B / live demo on plain GCP VMs (up, run, scale, down)
 │   └── local/
 │       └── docker-compose.yml  # Postgres for local dev (host port 5433)
-├── infra/terraform/            # GCP demo cluster (VPC, GKE Spot node pool), create/destroy per session
-├── .github/workflows/          # CI: test, build images, cargo-dist releases
-├── docs/
-├── web/                        # Landing page (Next.js static export → Cloudflare)
-└── paper/                      # (later) whitepaper, LaTeX
+├── .github/workflows/
+│   └── release-cli.yml         # tag vX.Y.Z → orcyn binaries for macOS/Linux → GitHub Release
+├── docs/                       # BluePrint.md (this), Concepts.md (concept guide)
+├── web/                        # Landing page (Next.js static export → Cloudflare); public/install.sh
+└── paper/                      # whitepaper notes (README.md) and results/ (CSV, logs)
 ```
+
+Later: `crates/orcyn-sdk/` (Rust client library), Kubernetes manifests under `deploy/` (GKE). The old `infra/terraform/` (RunPod GPU pod, never applied) was deleted on 2026-12-06.
 
 ---
 
@@ -143,7 +144,7 @@ For the professor demo and Session B, the containers run on **plain GCP VMs**, n
 
 - High-memory CPU machines (SP1 compressed/recursive proofs need far more than 8 GB). Exact size decided by the recursion check (session 1).
 - **Spot nodes** are cheap and the design tolerates them: a reclaimed node sends SIGTERM (worker requeues its job) or vanishes (lease expires, reaper requeues).
-- Created with Terraform, deleted after every session. The free tier covers the management fee of one small zonal cluster.
+- Created per session and deleted afterwards (manifests or scripts under `deploy/`). The free tier covers the management fee of one small zonal cluster.
 - No GPUs: the professor demo runs entirely on CPUs.
 
 ### Later (when there is funding)
