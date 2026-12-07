@@ -1,0 +1,53 @@
+% style.tex -- shared look for all Orcyn figures (\input by each figure file).
+% Print palette: two data colours, checked with the dataviz validator
+% (light surface: lightness, chroma, colour-blind separation, contrast all pass).
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds,shapes.geometric,patterns}
+\usepgfplotslibrary{groupplots,fillbetween}
+
+\definecolor{ocblue}{HTML}{1A6FA8}   % series 1 / prover side
+\definecolor{ocpink}{HTML}{C2187F}   % series 2 / aggregation, attacks, failures
+\definecolor{ocink}{HTML}{1B2430}    % text
+\definecolor{ocmuted}{HTML}{5B6B7E}  % secondary text
+\definecolor{ocline}{HTML}{9AA8B8}   % arrows, borders
+\definecolor{ocgrid}{HTML}{E3E8EE}   % grid lines
+\definecolor{ocfill}{HTML}{F3F6F9}   % box fill
+\definecolor{ocbluefill}{HTML}{E4EFF7}
+\definecolor{ocpinkfill}{HTML}{F8E3EF}
+
+\tikzset{
+  every node/.style={font=\sffamily\small, text=ocink},
+  box/.style={draw=ocline, fill=white, rounded corners=2pt, line width=0.6pt,
+              align=center, inner sep=5pt, minimum height=8mm},
+  softbox/.style={box, fill=ocfill},
+  bluebox/.style={box, draw=ocblue, fill=ocbluefill},
+  pinkbox/.style={box, draw=ocpink, fill=ocpinkfill},
+  group/.style={draw=ocline, dashed, rounded corners=4pt, line width=0.6pt, inner sep=8pt},
+  label/.style={font=\sffamily\scriptsize, text=ocmuted, align=center},
+  arr/.style={-{Stealth[length=2.2mm]}, draw=ocmuted, line width=0.7pt},
+  darr/.style={{Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}, draw=ocmuted, line width=0.7pt},
+  bluearr/.style={arr, draw=ocblue},
+  pinkarr/.style={arr, draw=ocpink},
+}
+
+\pgfplotsset{
+  oc/.style={
+    width=8cm, height=5.6cm,
+    axis lines=left,
+    axis line style={draw=ocline, line width=0.6pt},
+    tick style={draw=ocline},
+    tick label style={font=\sffamily\scriptsize, text=ocmuted},
+    label style={font=\sffamily\small, text=ocink},
+    title style={font=\sffamily\small\bfseries, text=ocink},
+    grid=major, major grid style={draw=ocgrid, line width=0.4pt},
+    legend style={font=\sffamily\scriptsize, draw=none, fill=none, text=ocink},
+    legend cell align=left,
+    scaled ticks=false,
+    /pgf/number format/1000 sep={,},
+  },
+}

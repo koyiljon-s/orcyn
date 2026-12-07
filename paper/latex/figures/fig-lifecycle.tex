@@ -1,0 +1,26 @@
+% fig-lifecycle.tex -- Figure: job lifecycle with leases (every chunk and aggregation is a job).
+% Parameters as built: heartbeat 10 s, lease 60 s, at most 3 attempts.
+\documentclass[border=4pt]{standalone}
+\input{style}
+\begin{document}
+\begin{tikzpicture}[node distance=16mm, state/.style={box, minimum width=22mm, minimum height=9mm}]
+  \node[state] (q) {queued};
+  \node[state, right=of q] (a) {assigned};
+  \node[state, right=of a] (p) {proving};
+  \node[bluebox, minimum width=22mm, minimum height=9mm, right=of p] (f) {fulfilled};
+  \node[pinkbox, minimum width=22mm, minimum height=9mm, below=13mm of p] (x) {failed};
+
+  \draw[arr] (q) -- node[label, above] {claim} (a);
+  \draw[arr] (a) -- node[label, above] {start} (p);
+  \draw[arr] (p) -- node[label, above] {submit} (f);
+  \draw[pinkarr] (p) -- node[label, right] {error} (x);
+
+  % lease expiry back to queued (from assigned and proving)
+  \draw[bluearr] (p.north) -- ++(0,0.75) -| node[label, above, pos=0.25] {lease expired (no heartbeat for 60\,s) $\rightarrow$ requeue} (q.north);
+  \draw[draw=ocblue, line width=0.7pt] (a.north) -- ++(0,0.75);
+
+  % retry from failed
+  \draw[pinkarr] (x.west) -| node[label, below, pos=0.25] {retry if retryable and attempts $<3$} (q.south);
+  \node[label, anchor=north] at (x.south) {permanent errors (bad input, program panic) stop here};
+\end{tikzpicture}
+\end{document}

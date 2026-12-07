@@ -1,0 +1,23 @@
+% abstract.tex -- Orcyn whitepaper
+% Every number here comes from paper/results (Session A: 2026-12-02, Session B: 2026-12-06).
+% Use with \input{abstract} inside \begin{abstract} ... \end{abstract} in main.tex.
+
+Zero-knowledge virtual machines such as SP1 let anyone prove that a program ran
+correctly, but proving is slow and memory-hungry: on one CPU prover, a
+26.6M-cycle computation takes 1{,}355\,s and 101\,GB of memory. Prover networks
+typically give each request to a single prover, so the largest job is bounded by
+the largest machine.
+We present \emph{Orcyn}, a prover network that splits one computation into
+chunks proven in parallel by independent, untrusted provers. The program is
+executed once to record checkpoints. Each prover proves one chunk and commits to
+the hashes of its start and end states. An aggregation program, itself proven in
+SP1, verifies every chunk proof recursively and checks that the chunks link into
+one unbroken run from the requested start state. A wrong checkpoint therefore
+yields no proof, never a false one.
+We implemented Orcyn in Rust on SP1~6.10 and evaluated it on separate Google
+Cloud machines. With four provers, the same 26.6M-cycle job is proven in
+813\,s ($1.67\times$ faster) using at most 41\,GB per prover, and coordination
+adds about one second. Orcyn recovers from a prover that fails mid-chunk and
+rejects a forged checkpoint. Splitting is slower for small jobs: a simple cost
+model, fitted on proofs of up to 6.66M cycles, puts the break-even at about 10M
+cycles and predicted the 26.6M-cycle single-prover time within 1.6\%.

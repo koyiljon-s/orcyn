@@ -1,0 +1,49 @@
+% fig-proof-time.tex -- Figure: proof time vs cycles, single prover vs sharded.
+% Data:
+%   single proofs, Session A (n2-highmem-8, 62 GB): paper/results/session-a.csv
+%     (every chunk proof is itself a single proof of that many cycles)
+%   E7 single, 128 GB VM: paper/results/session-b-single.csv
+%   E1 (4 provers) and E2 (2 provers): paper/results/session-b.csv
+%   fit: line through the two largest Session A single proofs (2.67M -> 242.2 s, 6.66M -> 424.2 s):
+%        T = 120.1 s + 45.675 us * cycles
+\documentclass[border=4pt]{standalone}
+\input{style}
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[oc,
+  width=10cm, height=6.4cm,
+  xmin=0, xmax=28.5, ymin=0, ymax=1550,
+  xtick={0,5,10,15,20,25}, ytick={0,250,500,750,1000,1250,1500},
+  xlabel={Computation size (million cycles)},
+  ylabel={Proving time (s)},
+  legend style={at={(0.02,0.98)}, anchor=north west},
+  clip=false,
+]
+  % Region where a single proof did not fit in 62 GB (Session A, B3 at 13.3M and B1 at 26.6M).
+  \fill[ocpinkfill, opacity=0.55] (axis cs:13.3,0) rectangle (axis cs:28.5,1550);
+  \node[label, anchor=south west, text width=5.2cm, align=left, text=ocpink]
+    at (axis cs:13.7,40) {single proof runs out of memory\\on a 62\,GB machine (13.3M, 26.6M cycles)};
+
+  % Fit line
+  \addplot[draw=ocblue, dashed, line width=0.8pt, domain=0:28, samples=2]
+    {120.13 + 45.675*x};
+  \addlegendentry{model: $120\,\mathrm{s} + 45.7\,\mu\mathrm{s}\cdot$cycles}
+
+  % Measured single proofs
+  \addplot[only marks, mark=*, mark size=2.4pt, draw=white, line width=0.5pt, fill=ocblue]
+    coordinates {(0.050095,153.0) (0.680895,173.4) (1.344895,197.3) (2.672895,242.2)
+                 (6.656895,424.2) (26.576895,1355.4)};
+  \addlegendentry{single prover, measured}
+
+  % Sharded end-to-end, separate VMs
+  \addplot[only marks, mark=square*, mark size=2.6pt, draw=white, line width=0.5pt, fill=ocpink]
+    coordinates {(26.576895,1176.0) (26.576895,812.6)};
+  \addlegendentry{sharded, end to end (4 chunks)}
+
+  % Direct labels
+  \node[font=\sffamily\scriptsize, fill=white, inner sep=1.5pt, anchor=east, align=right] at (axis cs:26.1,1355.4) {1 prover, 128\,GB VM\\1,355\,s, peak 101\,GB};
+  \node[font=\sffamily\scriptsize, fill=white, inner sep=1.5pt, anchor=east] at (axis cs:26.1,1176.0) {2 provers: 1,176\,s};
+  \node[font=\sffamily\scriptsize, fill=white, inner sep=1.5pt, anchor=east] at (axis cs:26.1,812.6) {4 provers: 813\,s, $\le$41\,GB each};
+\end{axis}
+\end{tikzpicture}
+\end{document}

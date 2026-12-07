@@ -1,0 +1,34 @@
+% fig-architecture.tex -- Figure: Orcyn architecture (requester, coordinator, provers).
+\documentclass[border=4pt]{standalone}
+\input{style}
+\begin{document}
+\begin{tikzpicture}[node distance=4mm]
+  % Coordinator
+  \node[softbox, minimum width=44mm] (api) {\textbf{Request API}\\[-1pt]{\scriptsize API keys, uploads, status}};
+  \node[softbox, minimum width=44mm, below=of api] (queue) {\textbf{Job queue} (Postgres)\\[-1pt]{\scriptsize \texttt{FOR UPDATE SKIP LOCKED}}};
+  \node[softbox, minimum width=44mm, below=of queue] (store) {\textbf{Artifact store}\\[-1pt]{\scriptsize programs, inputs, proofs}};
+  \node[softbox, minimum width=44mm, below=of store] (reaper) {\textbf{Lease reaper}\\[-1pt]{\scriptsize requeues silent jobs}};
+  \node[group, fit=(api)(queue)(store)(reaper)] (coord) {};
+  \node[font=\sffamily\small\bfseries, anchor=south west] at (coord.north west) {Coordinator};
+  \node[label, anchor=north] at (coord.south) {untrusted for correctness};
+
+  % Requester and verifier
+  \node[box, minimum width=34mm, left=22mm of api] (req) {\textbf{Requester}\\[-1pt]{\scriptsize \texttt{orcyn} CLI / SDK}};
+  \node[bluebox, minimum width=34mm, left=22mm of reaper] (ver) {\textbf{Verifier}\\[-1pt]{\scriptsize SP1 SDK or on-chain}};
+
+  % Provers
+  \node[box, minimum width=36mm, right=36mm of api] (p1) {\textbf{Prover 1}\\[-1pt]{\scriptsize chunk proofs}};
+  \node[box, minimum width=36mm, below=of p1] (p2) {\textbf{Prover 2}\\[-1pt]{\scriptsize chunk proofs}};
+  \node[box, minimum width=36mm, below=of p2] (pn) {\textbf{Prover $N$}\\[-1pt]{\scriptsize chunk proofs}};
+  \node[pinkbox, minimum width=36mm, below=of pn] (agg) {\textbf{Aggregation job}\\[-1pt]{\scriptsize recursive verification}};
+  \node[group, fit=(p1)(p2)(pn)(agg)] (provers) {};
+  \node[font=\sffamily\small\bfseries, anchor=south west] at (provers.north west) {Untrusted provers};
+  \node[label, anchor=north] at (provers.south) {any prover may take the aggregation job};
+
+  % Flows
+  \draw[darr] (req.east) -- node[label, above] {program + input} node[label, below] {status, proof} (api.west);
+  \draw[arr] (req.south) -- node[label, left, align=right] {final\\proof} (ver.north);
+  \draw[darr] (coord.east |- queue.east) -- node[label, above, align=center] {claim $\cdot$ heartbeat} node[label, below, align=center] {submit / fail} (provers.west |- queue.east);
+  \draw[darr] (coord.east |- store.east) -- node[label, below, align=center] {HTTPS, worker token} (provers.west |- store.east);
+\end{tikzpicture}
+\end{document}

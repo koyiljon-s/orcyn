@@ -1,0 +1,273 @@
+% evaluation.tex -- Orcyn whitepaper, Evaluation section.
+% Needs in main.tex preamble: \input{orcyn-style}  (packages, colours, \finding boxes)
+% Figures: upload figures/*.pdf (built from paper/latex/figures/).
+% Sources of every number: paper/results/session-a.csv, session-a-notes.md,
+%   session-b.csv, session-b-jobs.csv, session-b-single.csv, session-b-logs/.
+% Labels assumed elsewhere: sec:design, sec:security, sec:model, sec:limitations.
+
+\section{Evaluation}
+\label{sec:eval}
+
+We evaluate Orcyn on real machines and ask six questions.
+Table~\ref{tab:glance} gives the answers; the rest of this section supports them.
+
+\begin{table}[t]
+  \centering
+  \small
+  \caption{Results at a glance.}
+  \label{tab:glance}
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabularx}{\linewidth}{@{}l Y Y l@{}}
+    \toprule
+    & \textbf{Question} & \textbf{Answer} & \textbf{See} \\
+    \midrule
+    \textbf{Q1} & \emph{Capacity:} can sharding prove jobs too large for one prover's memory?
+       & \textbf{Yes.} 101\,GB on one machine; $\le$41\,GB per prover with 4 chunks.
+       & \S\ref{sec:eval-capacity} \\
+    \textbf{Q2} & \emph{Speed-up:} how much faster is a large job on several provers?
+       & \textbf{1.67$\times$} with 4 provers (813\,s vs.\ 1{,}355\,s).
+       & \S\ref{sec:eval-speedup} \\
+    \textbf{Q3} & \emph{Model:} does the cost model predict the times?
+       & Within \textbf{1.6\%} for one prover, 8\% for four.
+       & \S\ref{sec:eval-model} \\
+    \textbf{Q4} & \emph{Small jobs:} when does splitting not pay off?
+       & Below about \textbf{10M cycles}.
+       & \S\ref{sec:eval-small} \\
+    \textbf{Q5} & \emph{Overhead, faults:} what do coordination and a failed prover cost?
+       & About \textbf{1\,s}; a failure costs about one chunk.
+       & \S\ref{sec:eval-faults} \\
+    \textbf{Q6} & \emph{Security:} does a forged checkpoint produce a proof?
+       & \textbf{No.} Aggregation rejects it.
+       & \S\ref{sec:eval-attack} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Setup}
+\label{sec:eval-setup}
+
+\paragraph{Workload.}
+The guest program computes a SHA-256 hash chain: each step hashes the previous
+state. With SP1's SHA-256 precompile one step costs about 666 cycles, so a job
+of $n$ steps is about $666\,n$ cycles; our largest job, 40{,}000 steps, is
+26.6M cycles. The chain splits into chunks of consecutive steps with no other
+shared state, so it isolates the cost of proving and aggregation. We discuss
+this choice in \S\ref{sec:limitations}.
+
+\paragraph{Machines and software.}
+Table~\ref{tab:setup} lists the two sessions. Session~A ran on one machine and
+proved chunks one after another; it measures the cost of each proof and gives
+the inputs of the cost model. Session~B ran the full system: the coordinator on
+its own VM and each prover on a separate VM, pulling jobs over HTTP. All provers
+use the SP1~6.10.0 CPU prover and produce compressed (recursive STARK) proofs.
+
+\begin{table}[t]
+  \centering
+  \small
+  \caption{Experimental setup on Google Cloud, one zone (us-central1-a). Provers ran on Spot VMs; the coordinator on a standard VM. Memory in GB of $2^{30}$ bytes.}
+  \label{tab:setup}
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    & \textbf{Session A} (2 Dec) & \textbf{Session B} (6 Dec) \\
+    \midrule
+    Coordinator   & none (benchmark program)     & 1 VM, 2 vCPU, 4\,GB; API + Postgres 17 \\
+    Provers       & 1 VM, 8 vCPU, 64\,GB (62 usable) & 1--4 VMs, 8 vCPU, 64\,GB each \\
+    Large prover  & --                           & 1 VM, 8 vCPU, 128\,GB (single-prover baseline) \\
+    Chunks run    & one after another            & in parallel, one job per prover at a time \\
+    Prover        & \multicolumn{2}{l}{SP1 6.10.0, CPU, compressed proofs} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Method.}
+All Session~B times come from the coordinator's database, which records for
+every job when it was created, started and finished. \emph{End-to-end time} runs
+from the moment the request is accepted to the moment the final proof is stored.
+All provers were started and idle before each request was submitted, so
+start-up time is excluded. \emph{Peak memory} is the highest memory use of a
+prover's container during the run, read from the Linux kernel's per-container
+counter. We report memory in GB of $2^{30}$ bytes, the unit Google Cloud uses for
+machine sizes. Each configuration was run once.
+
+Table~\ref{tab:runs} summarises the Session~B runs.
+
+\begin{table}[t]
+  \centering
+  \small
+  \caption{Session B runs. Times in seconds. ``Chunks done'' is when the last chunk proof finished.}
+  \label{tab:runs}
+  \setlength{\tabcolsep}{4.5pt}
+  % Two-column template? Use table* instead of table for this one.
+  \begin{tabular}{@{}llrrrrr@{}}
+    \toprule
+    \textbf{Run} & \textbf{Job} & \textbf{Provers} & \textbf{Chunks done} & \textbf{Aggregation} & \textbf{End to end} & \textbf{Peak GB} \\
+    \midrule
+    \tgroup{7}{Large job: 40{,}000 steps (26.6M cycles)}
+    E7 & one proof & 1 & -- & -- & 1{,}355$^{a}$ & 100.8 \\
+    E2 & 4 chunks  & 2 & 845 & 331 & 1{,}176 & 42.1 \\
+    \best E1 & 4 chunks & 4 & 458 & 355 & \textbf{813} (1.67$\times$) & \textbf{40.5} \\
+    \addlinespace[4pt]
+    \tgroup{7}{Small job: 4{,}000 steps (2.67M cycles)}
+    E4 & 2 chunks & 2 & 200$^{b}$ & 239 & 440$^{b}$ & 23.5 \\
+    \addlinespace[4pt]
+    \tgroup{7}{Faults and attacks}
+    E5 & 4 chunks, prover killed & 4 & 431 & 331 & 762 & 29.8 \\
+    E6 & 2 chunks, forged checkpoint & 2 & 157 & rejected & no proof & 17.3 \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{2pt}
+  \raggedright\footnotesize
+  $^{a}$ Proving time. This run was claimed first by a misconfigured prover that was removed;
+  the job waited 102\,s and was then proven as attempt 2. The waiting time is excluded.\\
+  $^{b}$ Excluding 43\,s during which the provers were still starting (this run was made before the start-up check was added).
+\end{table}
+
+\subsection{Capacity (Q1)}
+\label{sec:eval-capacity}
+
+Figure~\ref{fig:proof-time} shows proving time against computation size.
+On Session~A's 62\,GB machine, single proofs of up to 6.66M cycles succeeded,
+but proofs of 13.3M and 26.6M cycles ran out of memory and were killed after
+5--6 minutes. On the 128\,GB machine, the 26.6M-cycle proof succeeded and peaked
+at \textbf{100.8\,GB}. When the same computation was split into four chunks
+(E1), no prover used more than \textbf{40.5\,GB}, and the job ran on ordinary
+64\,GB machines.
+
+Sharding therefore makes a job feasible on machines that cannot prove it alone.
+This is our strongest result: without sharding, the largest provable job is
+bounded by the memory of the largest available prover; with sharding, it is
+bounded by the size of one chunk.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig-proof-time.pdf}
+  \caption{Proving time against computation size. Circles: single proofs (Session~A, and the 26.6M-cycle proof on a 128\,GB machine). Squares: the same 26.6M-cycle job split into four chunks on two and four provers (Session~B, end to end). In the shaded region a single proof ran out of memory on a 62\,GB machine. Dashed: the cost model of \S\ref{sec:eval-model}.}
+  \label{fig:proof-time}
+\end{figure}
+
+\finding{1}{Capacity}{Sharding let ordinary 64\,GB provers prove a job that needs 101\,GB on one machine. The largest provable job is set by the size of one chunk, not by the largest machine.}
+
+\subsection{Speed-up (Q2)}
+\label{sec:eval-speedup}
+
+Figure~\ref{fig:scaling} compares the 26.6M-cycle job on one, two and four
+provers. One prover took 1{,}355\,s. Four provers took \textbf{813\,s}, a
+\textbf{1.67$\times$} speed-up; two provers took 1{,}176\,s (1.15$\times$).
+
+The breakdown explains why the speed-up is well below 4$\times$. In E1 the four
+chunk proofs ran in parallel and the last one finished after 458\,s; the
+aggregation then took another 355\,s, or 44\% of the total. Aggregation runs on
+one prover after all chunks are done, so it is not parallel, and it grows with
+the number of chunks: 206, 236 and 328\,s for 1, 2 and 4 chunks in Session~A.
+With flat aggregation, adding provers shortens only the chunk phase.
+Tree aggregation, where pairs of proofs are aggregated in parallel, would
+shorten the aggregation phase as well; we leave it to future work.
+
+The slowest chunk also sets the pace. The four chunks of E1 have the same size
+but took between 425 and 457\,s on identical VMs, a spread of about 7\%.
+
+With two provers (E2), each prover proved two chunks one after another, so the
+chunk phase took 845\,s. Fewer, larger chunks would avoid this, but on these
+64\,GB machines a chunk of 13.3M cycles does not fit in memory (Q1): here the
+chunk size is set by memory, not by the number of provers.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig-scaling.pdf}
+  \caption{The 26.6M-cycle job on 1, 2 and 4 provers (Session~B). (a) End-to-end time, split into the chunk phase and aggregation; one prover makes a single proof with no aggregation. (b) Peak memory of the busiest prover; the dashed line is the 64\,GB of each worker VM.}
+  \label{fig:scaling}
+\end{figure}
+
+\finding{2}{Speed-up}{Four provers proved the 26.6M-cycle job 1.67$\times$ faster than one. Flat aggregation, 44\% of the time, is the main limit.}
+
+\subsection{Accuracy of the cost model (Q3)}
+\label{sec:eval-model}
+
+The model of \S\ref{sec:model} predicts single and sharded times from a few
+measurements. Proving time is not linear for small proofs: below about 2M cycles
+it stays near a floor of 150--200\,s, the fixed cost of producing a compressed
+proof. We therefore fit the linear part on the two largest single proofs of
+Session~A (2.67M and 6.66M cycles), which gives
+$T_\text{single}(c) \approx 120\,\text{s} + 45.7\,\mu\text{s} \cdot c$.
+
+\paragraph{Single prover.}
+For 26.6M cycles this predicts 1{,}334\,s; E7 measured 1{,}355\,s, an error of
+\textbf{1.6\%}, although the fit used only proofs four times smaller. A
+least-squares line through all five single-proof points would predict
+1{,}244\,s ($-8\%$), because the small proofs on the floor flatten the slope.
+
+\paragraph{Sharded.}
+For E1 the model predicts
+$T_\text{exec} + T_\text{single}(6.66\text{M}) + T_\text{agg}(4) \approx 1 + 424 + 328 = 753$\,s,
+using the Session~A measurements. E1 measured 813\,s (+8\%): on separate VMs the
+slowest chunk took 457\,s instead of 424\,s, and aggregation took 355\,s instead
+of 328\,s. The model is accurate to about 10\% here, enough to choose a chunk
+count, but it should be calibrated on the machines that will run the job.
+
+\finding{3}{Cost model}{A line fitted on proofs of up to 6.66M cycles predicted the 26.6M-cycle proof within 1.6\%, and the sharded run within 8\%. Calibrate it on the machines that will run the job.}
+
+\subsection{Small jobs (Q4)}
+\label{sec:eval-small}
+
+Splitting has a fixed price: every chunk pays the floor cost of a compressed
+proof, and the aggregation adds at least 200\,s. For small jobs this outweighs
+the parallelism. A job of 4{,}000 steps (2.67M cycles) took 242\,s as one proof
+in Session~A, but 440\,s when split into two chunks on two provers in Session~B
+(E4). The model puts the break-even at roughly 10M cycles for two and four
+chunks; below it, a single prover is faster. A scheduler should therefore split
+a job only when it is large, or when it does not fit on one prover.
+
+\finding{4}{Small jobs}{Below about 10M cycles one prover is faster: a 2.67M-cycle job took 242\,s alone and 440\,s split in two. Split only large jobs, or jobs that do not fit on one prover.}
+
+\subsection{Coordination overhead and failures (Q5)}
+\label{sec:eval-faults}
+
+\paragraph{Overhead.}
+In E1 the first chunk was claimed 1.1\,s after the request arrived, and the
+aggregation job was claimed 0.1\,s after the last chunk finished. Everything else
+in the 813\,s was proving. The queue, the HTTP protocol and the transfer of
+proofs (1.27\,MB each) are negligible next to proving.
+
+\paragraph{Prover failure.}
+In E5 we split a 10{,}000-step job into four chunks on four provers and killed
+prover~2 90\,s into its chunk (Figure~\ref{fig:failure}). The prover stopped
+sending heartbeats, its lease expired, and the coordinator returned the chunk
+to the queue. Because the other three provers were busy, the chunk waited until
+prover~1 finished its own chunk at 218\,s, and was then proven again as attempt~2.
+The job completed with a valid final proof after 762\,s. Without the failure it
+would have taken about 568\,s (the slowest chunk plus aggregation), so the failure
+cost about 190\,s, roughly one chunk. With a spare prover, the chunk would have
+been taken as soon as the lease expired.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig-failure.pdf}
+  \caption{Timeline of E5. Prover~2 is killed 90\,s into chunk~2; after its lease expires, chunk~2 is proven again by prover~1, the first prover to become free. The final proof is produced after 762\,s.}
+  \label{fig:failure}
+\end{figure}
+
+\finding{5}{Overhead and faults}{Coordination added about 1\,s. A prover killed mid-chunk cost about one chunk (190\,s), and the job still produced a valid proof.}
+
+\subsection{Forged checkpoint (Q6)}
+\label{sec:eval-attack}
+
+In E6 the second chunk was given a wrong start checkpoint. Both chunk proofs were
+valid and the coordinator accepted them: each proves a correct computation from
+the state it was given. The aggregation job, however, stopped with
+``chunk 1 does not start where the chain is'', and the request ended as failed
+with no proof. The failure was detected while the aggregator executed, 0.1\,s
+after the job started, before any aggregation proof was attempted. Session~A
+showed the same for a forged checkpoint and for chunks submitted in the wrong
+order. A dishonest prover or coordinator can therefore waste work, but cannot
+produce a proof of a wrong result (\S\ref{sec:security}).
+
+\finding{6}{Security}{A forged checkpoint produced no proof. It was caught 0.1\,s into the aggregation job, before any proving.}
+
+\subsection{Threats to validity}
+\label{sec:eval-threats}
+
+These results come from one run per configuration, one workload that splits
+perfectly, one machine family, CPU provers and compressed proofs only. Chunk
+times on identical machines varied by about 7\%, so small differences should not
+be over-read. We discuss these limits in \S\ref{sec:limitations}.

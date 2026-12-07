@@ -55,7 +55,7 @@ Separate VMs through the API (`n2-highmem-8` workers, 64 GB; E7 on 8 vCPU / 128 
 
 - **26.6M cycles end to end:** 1 prover 1,355 s · 2 provers 1,176 s · 4 provers **813 s (1.67×)**.
 - **E1 breakdown:** slowest chunk 457 s + aggregation 355 s; queue waits 1.1 s + 0.1 s.
-- **Single-proof model check:** predicted 1,335 s, measured 1,355 s (1.5% off).
+- **Single-proof model check:** two-point fit on the largest Session A proofs predicted 1,334 s, measured 1,355 s (1.6% off). A least-squares fit on all five points predicts 1,244 s (−8%). State the fit method.
 - **Peak memory:** single 26.6M-cycle proof 100.8 GB; per prover with 4 chunks ≤ 40.5 GB.
 - **Failure recovery (E5):** killed worker's chunk redone as attempt 2; ≈ 190 s added.
 - **Attack (E6):** chunk proofs valid, aggregation refused, group `failed`.
@@ -63,7 +63,7 @@ Separate VMs through the API (`n2-highmem-8` workers, 64 GB; E7 on 8 vCPU / 128 
 ## Performance model, fitted
 
 ```
-T_single(c)      ≈ a + b·c                      a ≈ 120 s, b ≈ 45.6 µs/cycle
+T_single(c)      ≈ a + b·c                      a ≈ 120 s, b ≈ 45.7 µs/cycle (through 2.67M and 6.66M)
 T_sharded(c, k)  ≈ T_exec + T_single(c/k) + T_agg(k)
 T_agg(k)         ≈ 175 s + ~38 s·k               (fit to k = 1, 2, 4; rough)
 ```
@@ -71,7 +71,7 @@ T_agg(k)         ≈ 175 s + ~38 s·k               (fit to k = 1, 2, 4; rough)
 - The fixed cost `a` appears on both sides and cancels. Splitting pays off when `b·c·(1 − 1/k) > T_agg(k) + T_exec`, i.e. the proving work saved exceeds the aggregation cost.
   - With the fit, the break-even is ≈ **11M cycles for k = 2** and ≈ **9.6M for k = 4**.
 - **Caveat:** 3–4 points per fit, one machine type. Present it as an estimate.
-- **Check:** E7 (26.6M cycles) matched `T_single` within 1.5%. The sharded estimate for E1 was 755 s against 813 s measured (+8%): chunks and aggregation ran a bit slower on separate VMs.
+- **Check:** E7 (26.6M cycles) matched `T_single` within 1.6%. The fit is a line through the two largest proofs (2.67M, 6.66M); least squares on all points gives −8%. The sharded estimate for E1 was 755 s against 813 s measured (+8%): chunks and aggregation ran a bit slower on separate VMs.
 
 ## Figures to make
 

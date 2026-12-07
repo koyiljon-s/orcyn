@@ -1,0 +1,40 @@
+% fig-protocol.tex -- Figure: the sharding protocol (execute once, prove chunks, aggregate).
+\documentclass[border=4pt]{standalone}
+\input{style}
+\begin{document}
+\begin{tikzpicture}[x=1cm, y=1cm]
+  % ---- Step 1: execute once, record checkpoints
+  \node[font=\sffamily\small\bfseries, anchor=west] at (-0.2,4.75) {1\quad Execute once (cheap) and record checkpoints};
+  \draw[arr, line width=0.9pt] (0,4) -- (12.6,4);
+  \foreach \x/\s in {0/s_0, 4.2/s_{k}, 8.4/s_{2k}, 12.3/s_{3k}} {
+    \fill[ocblue] (\x,4) circle (3pt);
+    \node[font=\small, anchor=south] at (\x,4.1) {$\s$};
+  }
+  \node[label, anchor=north] at (6.3,3.9) {checkpoints are hints, not trusted};
+
+  % ---- Step 2: prove chunks in parallel
+  \node[font=\sffamily\small\bfseries, anchor=west] at (-0.2,3.05) {2\quad Prove the chunks in parallel};
+  \foreach \i/\x/\a/\b in {A/0/s_0/s_{k}, B/4.2/s_{k}/s_{2k}, C/8.4/s_{2k}/s_{3k}} {
+    \node[box, minimum width=3.9cm, anchor=north west, align=left, text width=3.6cm]
+      (c\i) at (\x-0.05,2.75)
+      {\textbf{Prover \i}: $\a \rightarrow \b$\\[1pt]
+       {\scriptsize commits $h(\text{start})$, $h(\text{end})$, prover id}};
+  }
+
+  % ---- Step 3: aggregate
+  \node[font=\sffamily\small\bfseries, anchor=north west, align=left] at (-0.2,0.0) {3\quad Aggregate\\\phantom{3}\quad with recursion};
+  \node[pinkbox, anchor=north, align=left, text width=6.2cm] (agg) at (6.4,0.25)
+    {\textbf{Aggregator} (an SP1 program) checks:\\[1pt]
+     \scriptsize $\checkmark$ every chunk proof verifies, for the right program\\
+     \scriptsize $\checkmark$ $\text{end}_i = \text{start}_{i+1}$ for every pair\\
+     \scriptsize $\checkmark$ $\text{start}_1 = h(s_0)$, the requested start state};
+  \draw[arr] (cA.south) -- ([xshift=-2.2cm]agg.north);
+  \draw[arr] (cB.south) -- (agg.north);
+  \draw[arr] (cC.south) -- ([xshift=2.2cm]agg.north);
+  \node[bluebox, anchor=west, align=left, text width=2.9cm] (out) at ([xshift=7mm]agg.east)
+    {\textbf{One proof}\\[-1pt]{\scriptsize $s_0 \rightarrow s_{3k}$, constant size (1.27\,MB compressed)}};
+  \draw[arr] (agg.east) -- (out.west);
+  \node[label, anchor=north, text width=6.2cm] at (agg.south)
+    {a gap, overlap, reorder or forged checkpoint $\Rightarrow$ no proof};
+\end{tikzpicture}
+\end{document}

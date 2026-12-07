@@ -32,7 +32,10 @@ Unlike Session A, chunks really ran **in parallel on separate machines**, and ev
    - 4 provers: 813 s (1.67×).
 
    Session A extrapolated 1.8× from estimates on one VM. The real number is a bit lower, because separate VMs proved chunks slightly slower (425–457 s against 424 s) and aggregation took 355 s against 330 s.
-2. **The single-proof model holds.** Session A's fit (120 s + 45.6 µs per cycle) predicted 1,335 s for 26.6M cycles. E7 measured 1,355 s, **1.5% off**, so the fit, built only from runs up to 6.66M cycles, extrapolates well.
+2. **The single-proof model holds, if fitted on the linear part.**
+   - Session A's line through its two largest single proofs (2.67M and 6.66M cycles: 120 s + 45.7 µs per cycle) predicted 1,334 s for 26.6M cycles. E7 measured 1,355 s, **1.6% off**.
+   - A least-squares line through all five single-proof points predicts 1,244 s (−8%), because small proofs sit on a ~150–200 s floor and flatten the slope.
+   - Report the fit method in the paper.
 3. **Capacity is confirmed directly.**
    - One prover needed **101 GB** for 26.6M cycles. That fits neither a 64 GB machine nor Session A's 62 GB VM, where it ran out of memory.
    - With 4 chunks, no VM went above 41 GB.
@@ -47,7 +50,7 @@ Unlike Session A, chunks really ran **in parallel on separate machines**, and ev
    - Cost of the failure: about 190 s. The last chunk finished at 431 s instead of about 237 s.
    - **Note:** the chunk was picked up when a worker became free (218 s), not when the lease expired (~150 s), because all other workers were busy. With a spare worker, the delay would be about lease time + one chunk.
 6. **Untrusted checkpoints through the full system (E6).** Both chunk proofs were valid and fulfilled, but the aggregation job failed and the group ended `failed` with no final proof. This repeats Session A's A4a, now through the API and real workers.
-7. **Two provers are not much better than one for 4 chunks (E2).** Each worker proved two chunks one after another (≈ 845 s), then aggregated (331 s). A 4-chunk split wants 4 provers. For 2 provers, 2 chunks would be the better plan.
+7. **Two provers are not much better than one for 4 chunks (E2).** Each worker proved two chunks one after another (≈ 845 s), then aggregated (331 s). Two larger chunks (13.3M cycles each) would not fit in 64 GB (Session A B3 ran out of memory), so here memory sets the chunk size, not the prover count.
 8. **Sharding is still slower for small jobs (E4).** 2 × 2,000 steps took 440 s after start-up. Session A measured 242 s for the same job as a single proof. This matches C8.
 
 ## Problems met (and fixed)

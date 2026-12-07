@@ -1,0 +1,35 @@
+% orcyn-style.tex -- shared styling for the Orcyn whitepaper.
+% In main.tex, put \input{orcyn-style} in the preamble (after \documentclass).
+% Colours match the figures (paper/latex/figures/style.tex).
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage[table]{xcolor}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage[most]{tcolorbox}
+
+\definecolor{ocblue}{HTML}{1A6FA8}
+\definecolor{ocpink}{HTML}{C2187F}
+\definecolor{ocink}{HTML}{1B2430}
+\definecolor{ocmuted}{HTML}{5B6B7E}
+\definecolor{ocbluefill}{HTML}{E4EFF7}
+\definecolor{ocrowfill}{HTML}{F1F6FA}
+
+% Finding box: \finding{1}{Capacity}{Text of the takeaway.}
+\newtcolorbox{findingbox}[1]{%
+  enhanced, breakable,
+  colback=ocbluefill, colframe=ocblue,
+  boxrule=0pt, leftrule=2.5pt, arc=0pt, outer arc=0pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt,
+  before skip=8pt, after skip=10pt,
+  fontupper=\small\color{ocink},
+  title={#1}, attach title to upper={\enspace},
+  coltitle=ocblue, fonttitle=\small\bfseries\sffamily,
+}
+\newcommand{\finding}[3]{\begin{findingbox}{Finding #1 \textperiodcentered\ #2}#3\end{findingbox}}
+
+% Table helpers
+\newcommand{\tgroup}[2]{\multicolumn{#1}{@{}l}{\small\sffamily\bfseries\color{ocmuted}#2}\\[1pt]}
+\newcommand{\best}{\rowcolor{ocbluefill}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
