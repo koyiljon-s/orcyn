@@ -1,58 +1,64 @@
 # Orcyn
 
-**GPU-accelerated Zero-Knowledge Proof generation in Rust**
+**A prover network that splits one zero-knowledge proof across many untrusted machines.**
 
-Quicksilicon is a research and engineering project focused on building high-performance zero-knowledge provers that leverage modern GPUs (CUDA & Metal) to accelerate the most expensive cryptographic operations — primarily Multi-Scalar Multiplication (MSM) and Number Theoretic Transforms (NTT).
+🌐 **[orcyn.xyz](https://orcyn.xyz)**
 
-The goal is to make advanced blockchain protocols (zk-rollups, verifiable computation, privacy systems, and zkML) significantly faster and more practical.
+Proving large programs with a zkVM like [SP1](https://github.com/succinctlabs/sp1) is slow and needs a lot of memory on one machine. Orcyn cuts the computation into chunks, proves them **in parallel on separate provers**, and combines them into **one proof** with recursion. No prover, and not the coordinator, has to be trusted: a wrong or forged chunk gives no proof, never a false one.
 
-## Why Quicksilicon?
+## Results
 
-Zero-knowledge proofs are one of the most important building blocks of modern blockchain technology, but proof generation is still computationally heavy. The bottlenecks in almost every proving system map extremely well to GPUs.
+Measured on Google Cloud: the same 26.6M-cycle job, CPU provers, SP1 6.10.
 
-Quicksilicon explores how far we can push proving performance in pure Rust by combining:
+| Setup | Time | Peak memory per machine |
+|---|---|---|
+| 1 prover (128 GB machine) | 1,355 s | 101 GB |
+| **4 provers (64 GB machines)** | **813 s (1.67× faster)** | **41 GB** |
 
-- High-level zkVMs (like SP1)
-- Low-level cryptographic libraries (arkworks)
-- Production-grade GPU acceleration (ICICLE and others)
+- **Bigger jobs on smaller machines:** a job that needs 101 GB on one machine runs on ordinary 64 GB provers.
+- **Fault tolerant:** a prover killed mid-job loses its lease; another prover redoes its chunk and the proof still completes.
+- **Secure against bad chunks:** a forged checkpoint is rejected during aggregation.
+- **Low overhead:** coordination adds about 1 s.
 
-## Features
+![Time and memory on 1, 2 and 4 provers](docs/images/scaling.png)
 
-- [ ] Fast CPU baseline provers
-- [ ] GPU-accelerated MSM & NTT
-- [ ] Support for multiple proof systems (Groth16, STARKs, Plonkish)
-- [ ] Clean and reproducible benchmarks (CPU vs GPU)
-- [ ] Practical example circuits and zkVM programs
-- [ ] Simple library + CLI interface
-- [ ] Experiments with recursion and batch proving
+## How it works
 
-## Tech Stack
+![Protocol: execute once, prove chunks in parallel, aggregate](docs/images/protocol.png)
 
-| Layer              | Technology                     | Notes |
-|--------------------|--------------------------------|-------|
-| Language           | Rust                           | Core language |
-| High-level zkVM    | SP1                            | Excellent developer experience |
-| Cryptographic core | arkworks                       | Maximum flexibility |
-| GPU Acceleration   | ICICLE / SP1 GPU / Metal       | CUDA preferred, Metal supported |
-| Proof Systems      | Groth16, STARKs, others        | Starting with mature systems |
+1. **Execute once** (fast) and record checkpoints along the way.
+2. **Prove each chunk** on a different prover. Each chunk proof commits to the hashes of its start and end state.
+3. **Aggregate:** an SP1 program verifies every chunk proof and checks that the chunks link into one unbroken run.
+4. The result is **one constant-size proof** of the whole computation.
 
-## Getting Started
+![Architecture](docs/images/architecture.png)
 
-### Prerequisites
-
-- Rust (latest stable + nightly recommended)
-- NVIDIA GPU + CUDA Toolkit **or** Apple Silicon
-- Basic build tools (`cmake`, `gcc`/`clang`)
-
-### Quick Start
+## Try the CLI
 
 ```bash
-git clone https://github.com/<your-username>/quicksilicon.git
-cd quicksilicon
+curl -fsSL https://orcyn.xyz/install.sh | sh     # macOS and Linux
 
-# Follow SP1 installation instructions
-curl -L https://sp1.succinct.xyz | bash
-sp1up
+orcyn login --api http://<api-address>:8080      # paste your API key
+orcyn prove-group ./plan --watch                 # chunked proof, live progress
+orcyn download <request-id>
+```
 
-# Run examples
-cargo run --release --example fibonacci
+The test network runs on demand, so ask for an API address and key to try it.
+
+## Repository
+
+| Path | What it is |
+|---|---|
+| `crates/orcyn-api` | Coordinator: REST API, Postgres job queue, leases and retries |
+| `crates/orcyn-worker` | Prover: pulls jobs, proves with SP1, sends heartbeats |
+| `crates/orcyn-cli` | `orcyn` command-line client |
+| `programs/hashchain` | SP1 programs: the chunk prover and the recursive aggregator |
+| `deploy/` | Docker images, Cloud Build, scripts to run on Google Cloud VMs |
+| `paper/` | Whitepaper drafts, figures and all raw measurements |
+| `web/` | Website ([orcyn.xyz](https://orcyn.xyz)) |
+
+**Built with** Rust, SP1, Axum, Postgres, Docker and Google Cloud.
+
+## Status
+
+Research prototype, built for a university project (December 2026). Not yet included: tree aggregation, GPU provers, input privacy (provers see the inputs) and an open, permissionless prover set.
