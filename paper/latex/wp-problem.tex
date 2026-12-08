@@ -1,0 +1,35 @@
+% wp-problem.tex -- problem and market. Market figures are third-party estimates; cite with care.
+\section{The problem: one proof, one machine}
+\label{sec:wp-problem}
+
+\paragraph{Proving is the bottleneck}
+A zkVM such as SP1 runs an ordinary program and produces a proof that it ran
+correctly. Checking the proof takes milliseconds; producing it takes far longer
+and needs a lot of memory. In our measurements, proving a 26.6-million-cycle
+program on one 8-core machine took 22 minutes and 101\,GB of memory; a machine
+with 62\,GB could not prove it at all (\S\ref{sec:wp-performance}). Real
+workloads are larger still: proving one Ethereum block in real time takes on the
+order of 600 million cycles and a cluster of GPUs~\cite{hypercube}.
+
+\paragraph{Networks scale throughput, not job size}
+Prover networks such as Succinct~\cite{succinct-network},
+Boundless~\cite{boundless-zkc} and Lagrange~\cite{lagrange-la} let many
+independent provers sell proving capacity. Each request, however, is still
+assigned to a single prover, who must own enough hardware for the whole job. To
+prove large jobs fast, operators build private clusters (SP1
+Cluster~\cite{sp1-cluster}, Bento~\cite{bento}) in which one operator splits the
+proof across its own trusted machines. Large proofs are therefore served only by
+the few operators who can afford such clusters, which concentrates the market
+and limits how far it can grow.
+
+\paragraph{A growing market}
+Industry analysts estimate the zero-knowledge proof market at about \$1.5 billion
+in 2025, growing 22--31\% a year to about \$5 billion by
+2030~\cite{gvr-market,brc-market}. The estimates vary widely between
+publishers, but all point the same way: demand for proofs is growing faster than
+the supply of operators able to produce large ones.
+
+\paragraph{What is missing}
+A way for \emph{many independent, untrusted} provers to cooperate on \emph{one}
+proof, so that commodity machines can serve large jobs and the work is spread
+across a permissionless network instead of a few clusters. This is Orcyn.

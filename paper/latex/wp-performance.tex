@@ -1,0 +1,53 @@
+% wp-performance.tex -- condensed from evaluation.tex. Sources: paper/results/*.csv, session-b-logs/.
+% Prices: Google Cloud Billing Catalog, us-central1, Dec 2026: n2-highmem-8 Spot $0.314/h, on-demand $0.524/h.
+\section{Performance: measured, not projected}
+\label{sec:wp-performance}
+
+We ran Orcyn on Google Cloud: one coordinator VM and up to four prover VMs
+(8 vCPU, 64\,GB each, Spot), plus one 128\,GB machine as the single-prover
+baseline. All provers use the SP1 6.10 CPU prover and produce compressed proofs.
+The workload is a SHA-256 hash chain of 40{,}000 steps (26.6M cycles), standing in
+for any computation with checkable states. Times come from the coordinator's
+database; each configuration was run once.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.86\linewidth]{figures/fig-scaling.pdf}
+  \caption{The same 26.6M-cycle job on 1, 2 and 4 provers. (a) End-to-end time, split into chunk proving and aggregation. (b) Peak memory of the busiest machine; the dashed line is the 64\,GB of each prover.}
+  \label{fig:wp-scaling}
+\end{figure}
+
+\paragraph{Bigger jobs on smaller machines}
+One prover needed \textbf{101\,GB}; with four chunks no prover used more than
+\textbf{41\,GB}, so the job ran on ordinary 64\,GB machines
+(Figure~\ref{fig:wp-scaling}b). On a 62\,GB machine a single proof of 13.3M or
+26.6M cycles ran out of memory. Sharding moves the limit from the largest machine
+to the size of one chunk.
+
+\paragraph{Faster}
+Four provers took \textbf{813\,s} against 1{,}355\,s for one, a
+\textbf{1.67$\times$} speed-up (Figure~\ref{fig:wp-scaling}a). The limit is the
+aggregation step (355\,s, 44\% of the total), which today runs on one prover;
+aggregating as a tree would parallelize it too.
+
+\paragraph{Cheap to coordinate, robust to failure}
+The coordinator added about \textbf{1\,s} per request. When we killed a prover
+90\,s into its chunk, its lease expired, another prover redid the chunk, and the
+request finished after 762\,s instead of about 568\,s. A forged checkpoint was
+rejected 0.1\,s into aggregation, with no proof produced.
+
+\paragraph{Cost}
+At Google Cloud Spot prices~\cite{gcp-pricing}, the four-prover run used about
+2{,}110 prover-seconds of 64\,GB machines (\$0.314/h), or \textbf{\$0.18}:
+about \textbf{\$0.007 per million cycles}. The single proof needed a 128\,GB
+machine with extended memory (\$0.70/h) and cost about \$0.26. Sharding was
+therefore \emph{cheaper} as well as faster, because large-memory machines cost
+more per hour than the 17\% of extra compute that aggregation adds. (If provers
+were billed while idle during aggregation, the sharded run would cost \$0.28.)
+These CPU figures are an upper bound: GPU provers are much cheaper per cycle.
+
+\paragraph{When not to shard}
+Every chunk pays a fixed cost of 150--200\,s and aggregation at least 200\,s, so
+splitting is slower for jobs below about 10M cycles: a 2.67M-cycle job took 242\,s
+alone and 440\,s split in two. The network should split only large jobs, or jobs
+that do not fit on one prover.

@@ -1,0 +1,20 @@
+% fig-feeflow.tex -- Figure: fee flow for one request (proposed token model).
+\documentclass[border=4pt]{standalone}
+\input{style}
+\begin{document}
+\begin{tikzpicture}[node distance=5mm]
+  \node[box, minimum width=30mm] (req) {\textbf{Requester}\\[-1pt]{\scriptsize pays fee $F$}};
+  \node[softbox, minimum width=30mm, right=14mm of req] (esc) {\textbf{Escrow}\\[-1pt]{\scriptsize held until the request ends}};
+  \draw[arr] (req) -- (esc);
+
+  \node[bluebox, minimum width=44mm, right=18mm of esc, yshift=16mm] (chunk) {\textbf{Chunk provers: 75\%}\\[-1pt]{\scriptsize split by cycles proven}};
+  \node[bluebox, minimum width=44mm, below=of chunk] (agg) {\textbf{Aggregator: 15\%}\\[-1pt]{\scriptsize matches its share of compute}};
+  \node[pinkbox, minimum width=44mm, below=of agg] (burn) {\textbf{Burned: 5\%}};
+  \node[softbox, minimum width=44mm, below=of burn] (tre) {\textbf{Treasury: 5\%}};
+  \foreach \n in {chunk,agg,burn,tre} \draw[arr] (esc.east) -- (\n.west);
+
+  \node[softbox, minimum width=30mm] (res) at (req |- chunk) {\textbf{Reward reserve}\\[-1pt]{\scriptsize 300M ORCN, halving}};
+  \draw[arr, dashed] (res.east) -- node[label, above, text width=30mm, align=center] {subsidy per cycle\\$\le$ 50\% of proving cost} (chunk.west);
+  \node[label, anchor=north, text width=62mm, align=center] at ([yshift=-14mm]esc.south) {delegators share their prover's earnings\\(commission set by the prover)};
+\end{tikzpicture}
+\end{document}

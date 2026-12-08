@@ -1,0 +1,22 @@
+% fig-emissions.tex -- Figure: yearly release of the 300M ORCN prover reward reserve (proposed).
+% 75M/yr in years 1-2, halving every two years: 75,75,37.5,37.5,18.75,18.75,9.375,9.375,4.6875,4.6875
+\documentclass[border=4pt]{standalone}
+\input{style}
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[oc,
+  width=10cm, height=5cm,
+  ybar, bar width=14pt,
+  xmin=0.4, xmax=10.6, ymin=0, ymax=88,
+  xtick={1,...,10}, ytick={0,25,50,75},
+  xlabel={Year after launch}, ylabel={ORCN released (millions)},
+  xmajorgrids=false,
+  nodes near coords, nodes near coords style={font=\sffamily\scriptsize, text=ocink},
+  point meta=explicit symbolic,
+]
+  \addplot[fill=ocblue, draw=white, line width=1pt] coordinates {
+    (1,75)[75] (2,75)[75] (3,37.5)[37.5] (4,37.5)[37.5] (5,18.75)[18.8] (6,18.75)[18.8]
+    (7,9.375)[9.4] (8,9.375)[9.4] (9,4.6875)[4.7] (10,4.6875)[4.7]};
+\end{axis}
+\end{tikzpicture}
+\end{document}

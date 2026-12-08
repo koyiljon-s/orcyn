@@ -1,0 +1,30 @@
+% wp-landscape.tex -- competitive landscape. Facts from public sources (see wp-references.tex).
+\section{Competitive landscape}
+\label{sec:wp-landscape}
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}l l Y Y@{}}
+  \toprule
+  \textbf{Network} & \textbf{Token} & \textbf{How a request is served} & \textbf{Large proofs} \\
+  \midrule
+  Succinct~\cite{succinct-network}   & PROVE & auction; one prover wins each request & winner's own GPU cluster (SP1 Cluster~\cite{sp1-cluster}) \\
+  Boundless~\cite{boundless-zkc}     & ZKC   & market; one prover locks each request with collateral & prover's own cluster (Bento~\cite{bento}) \\
+  Lagrange~\cite{lagrange-la}        & LA    & operators on EigenLayer; stake sets eligibility & no public description of cross-operator splitting \\
+  \best \textbf{Orcyn}               & ORCN  & one request split across many provers & \textbf{chunks proven by independent, untrusted provers; joined in the zkVM} \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+All three established networks scale \emph{throughput}: many requests served by
+many provers. Splitting a single large proof happens only \emph{inside} one
+operator's trusted cluster, where machines trust each other. Orcyn moves this
+split \emph{across} operators who do not trust each other, by checking inside the
+aggregator proof that the chunks join up. This lets small operators with commodity
+machines serve large jobs, and lets a request use more hardware than any single
+operator owns.
+
+Orcyn is complementary rather than a replacement: its chunk and aggregator are
+ordinary SP1 programs, and an Orcyn prover can itself be a GPU cluster. The
+approach is not tied to SP1; any zkVM with recursive verification could support it.
