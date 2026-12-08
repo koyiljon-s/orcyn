@@ -15,21 +15,39 @@
 \definecolor{ocmuted}{HTML}{5B6B7E}
 \definecolor{ocbluefill}{HTML}{E4EFF7}
 \definecolor{ocrowfill}{HTML}{F1F6FA}
+\definecolor{oclimefill}{HTML}{F9FFC7}
+\definecolor{ocpinkfill}{HTML}{FCE4F2}
+
+% Accent used by finding boxes, table group headings and the highlighted row.
+% Change these two lines to restyle everything, e.g. {ocblue}/{ocbluefill}.
+\colorlet{ocaccent}{ocpink}
+\colorlet{ocaccentfill}{oclimefill}
 
 % Finding box: \finding{1}{Capacity}{Text of the takeaway.}
 \newtcolorbox{findingbox}[1]{%
   enhanced, breakable,
-  colback=ocbluefill, colframe=ocblue,
+  colback=ocaccentfill, colframe=ocaccent,
   boxrule=0pt, leftrule=2.5pt, arc=0pt, outer arc=0pt,
   left=6pt, right=6pt, top=4pt, bottom=4pt,
   before skip=8pt, after skip=10pt,
   fontupper=\small\color{ocink},
   title={#1}, attach title to upper={\enspace},
-  coltitle=ocblue, fonttitle=\small\bfseries\sffamily,
+  coltitle=ocaccent, fonttitle=\small\bfseries\sffamily,
 }
 \newcommand{\finding}[3]{\begin{findingbox}{Finding #1 \textperiodcentered\ #2}#3\end{findingbox}}
 
 % Table helpers
 \newcommand{\tgroup}[2]{\multicolumn{#1}{@{}l}{\small\sffamily\bfseries\color{ocmuted}#2}\\[1pt]}
-\newcommand{\best}{\rowcolor{ocbluefill}}
+\newcommand{\best}{\rowcolor{ocaccentfill}}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% Layout-proof floats: span both columns in a two-column template, normal otherwise.
+\usepackage{adjustbox}
+\makeatletter
+\newenvironment{widetable}[1][t]%
+  {\if@twocolumn\begin{table*}[#1]\else\begin{table}[#1]\fi}%
+  {\if@twocolumn\end{table*}\else\end{table}\fi}
+\newenvironment{widefigure}[1][t]%
+  {\if@twocolumn\begin{figure*}[#1]\else\begin{figure}[#1]\fi}%
+  {\if@twocolumn\end{figure*}\else\end{figure}\fi}
+\makeatother

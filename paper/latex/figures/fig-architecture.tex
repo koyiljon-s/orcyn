@@ -29,6 +29,6 @@
   \draw[darr] (req.east) -- node[label, above] {program + input} node[label, below] {status, proof} (api.west);
   \draw[arr] (req.south) -- node[label, left, align=right] {final\\proof} (ver.north);
   \draw[darr] (coord.east |- queue.east) -- node[label, above, align=center] {claim $\cdot$ heartbeat} node[label, below, align=center] {submit / fail} (provers.west |- queue.east);
-  \draw[darr] (coord.east |- store.east) -- node[label, below, align=center] {HTTPS, worker token} (provers.west |- store.east);
+  \draw[darr] (coord.east |- store.east) -- node[label, below, align=center] {HTTP, worker token} (provers.west |- store.east);
 \end{tikzpicture}
 \end{document}

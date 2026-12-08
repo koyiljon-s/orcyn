@@ -23,9 +23,9 @@ Every claim in the paper must point to evidence. **Status:** ✅ measured · �
 | # | Claim | Evidence | Status |
 |---|---|---|---|
 | C1 | One job can be proven by several independent provers and combined into one proof. | A1, A2–A3b, B2: aggregation OK, end state = single run | ✅ |
-| C2 | Soundness: the aggregator rejects gaps, overlaps and reordering. | A4b (reorder) rejected; E6 through the API; execute-mode tests | ✅ (gaps/overlaps tested in execute mode only) |
+| C2 | Soundness: the aggregator rejects gaps, overlaps and reordering. | A4b (reorder) rejected; E6 through the API; gaps/overlaps by the soundness argument (security.tex) | ✅ reorder + forged checkpoint tested · gaps/overlaps argued, no test exists |
 | C3 | Untrusted checkpoints: a wrong checkpoint gives no proof, never a false proof. | A4a, and E6 through the full system: both chunk proofs valid, group failed, no proof | ✅ |
-| C4 | No proof theft: the prover id is bound into each chunk's public values. | Design (`ChunkOutput.prover`) | ⬜ argued, not demonstrated |
+| C4 | No proof theft: the prover id is bound into each chunk's public values. | Design (`ChunkOutput.prover`). **Not enforced:** the id is set by the planner (`prover_id(i)` in `write_plan`), not by the claiming worker, and the API doesn't check it | ⬜ designed, not implemented |
 | C5 | Liveness: a silent prover loses its lease and the chunk is reassigned. | E5: worker killed mid-chunk, chunk requeued and proven by another worker (attempt 2), group fulfilled; cost ≈ 190 s | ✅ |
 | C6 | **Capacity:** sharding proves jobs that do not fit in one machine's memory. | B1/B3 OOM at 62 GB; E7: single proof of 26.6M cycles needs **101 GB**; E1: 4 chunks, ≤ 41 GB per prover | ✅ **strongest result** |
 | C7 | Speed-up for large jobs. | 26.6M cycles: 1 prover 1,355 s (E7), 2 provers 1,176 s (E2), 4 provers 813 s (E1) → **1.67×** | ✅ measured (one run each) |

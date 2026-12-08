@@ -18,7 +18,7 @@
     \node[box, minimum width=3.9cm, anchor=north west, align=left, text width=3.6cm]
       (c\i) at (\x-0.05,2.75)
       {\textbf{Prover \i}: $\a \rightarrow \b$\\[1pt]
-       {\scriptsize commits $h(\text{start})$, $h(\text{end})$, prover id}};
+       {\scriptsize commits start, end, steps, prover id}};
   }
 
   % ---- Step 3: aggregate
@@ -27,7 +27,7 @@
     {\textbf{Aggregator} (an SP1 program) checks:\\[1pt]
      \scriptsize $\checkmark$ every chunk proof verifies, for the right program\\
      \scriptsize $\checkmark$ $\text{end}_i = \text{start}_{i+1}$ for every pair\\
-     \scriptsize $\checkmark$ $\text{start}_1 = h(s_0)$, the requested start state};
+     \scriptsize $\checkmark$ $\text{start}_1 = s_0$, the requested start state};
   \draw[arr] (cA.south) -- ([xshift=-2.2cm]agg.north);
   \draw[arr] (cB.south) -- (agg.north);
   \draw[arr] (cC.south) -- ([xshift=2.2cm]agg.north);
