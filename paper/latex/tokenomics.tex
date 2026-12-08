@@ -1,0 +1,98 @@
+% tokenomics.tex -- PROPOSED token model (not implemented). Placeholder ticker ORCN.
+% Anchors: measured cost ~$0.007 per million cycles (evaluation.tex, Cost);
+%   aggregation ~17% of compute in E1 (354.9 s of 2,109.9 prover-s).
+% Peers: Succinct PROVE (staking, delegation), Boundless ZKC (PoVW, 7% -> 3% inflation),
+%   Lagrange LA (4% fixed emission).
+% Emission schedule (300M reserve): 75M/yr years 1-2, halving every 2 years; 93.75% by year 8.
+\section{Token model}
+\label{sec:tokenomics}
+
+The protocol guarantees that a proof is \emph{correct}; a token makes an open
+network of strangers \emph{behave}: join honestly, finish on time, and not cheat
+for rewards. This section is a proposal for the open network; the token, named
+\textbf{ORCN} here as a placeholder, is not implemented, and every parameter is an
+initial value that governance can change. Four principles guide it: pay only for
+verified work, anchor rewards to the measured cost of proving, back every claimed
+chunk with stake that can be lost, and burn a share of every fee so that value
+follows usage.
+
+\subsection{Utility}
+\begin{itemize}
+  \item \textbf{Payment.} Requesters pay for proofs, quoted in dollars per million
+        cycles and settled in ORCN. The fee is held in escrow until the request ends.
+  \item \textbf{Staking.} A prover stakes at least 50{,}000 ORCN to join, which
+        makes fake identities costly. Holders may \emph{delegate} stake to a prover
+        and share its earnings at a commission the prover sets.
+  \item \textbf{Collateral.} Claiming a chunk locks five times the chunk's fee from
+        the prover's stake until the chunk is accepted.
+  \item \textbf{Governance.} Stakers vote on fee shares, stake levels, slashing
+        rates and the emission cap.
+\end{itemize}
+
+\subsection{Fees, rewards and slashing}
+When a request completes, its fee is split as in Figure~\ref{fig:feeflow}:
+\textbf{75\%} to chunk provers in proportion to the cycles each proved,
+\textbf{15\%} to the aggregator (aggregation was 17\% of the compute in E1),
+\textbf{5\%} burned and \textbf{5\%} to the treasury. If a request fails because the
+requester's own checkpoints were wrong, the chunk provers are still paid from
+escrow: they proved exactly what they were given.
+
+\begin{widefigure}[t]
+  \centering
+  \includegraphics[width=0.84\linewidth]{figures/fig-feeflow.pdf}
+  \caption{Proposed fee flow for one request. The fee is escrowed, then split by verified work. The reward reserve adds a subsidy per cycle, capped below the cost of proving.}
+  \label{fig:feeflow}
+\end{widefigure}
+
+Slashing answers the liveness gaps of \S\ref{sec:security-liveness}. An
+\emph{invalid proof}, detected by verifying each proof on submission, costs 100\% of
+the chunk's collateral. A \emph{missed deadline}, no proof within twice the expected
+proving time, costs 10\% and the chunk is reassigned. A \emph{crash} (expired lease)
+is not slashed, because honest machines fail too and the lease already limits the
+cost to about one chunk. Slashed collateral compensates the requester first.
+
+\subsection{Supply and emissions}
+The supply is fixed at \textbf{1,000,000,000 ORCN}, allocated as in
+Table~\ref{tab:allocation}. The 30\% prover reward reserve is released at 75M ORCN a
+year in years 1--2, halving every two years (94\% released by year 8), and shared
+among provers by the verified cycles they proved for paying requests.
+
+\paragraph{Emission cap.}
+A prover could send itself requests to farm rewards. The reward per cycle is
+therefore capped at half the measured cost of proving it (today about \$0.0035 per
+million cycles on CPUs). A self-dealer pays the full proving cost plus the 10\% of
+its own fee that is burned or sent to the treasury, and earns back at most half the
+cost: a guaranteed loss. For honest provers the cap is a rebate of up to 50\% while
+demand grows; unpaid releases stay in the reserve.
+
+\begin{widetable}[t]
+  \centering
+  \small
+  \caption{Proposed allocation of the 1B ORCN supply. About 5\% circulates at launch.}
+  \label{tab:allocation}
+  \begin{tabular}{@{}lrl@{}}
+    \toprule
+    \textbf{Allocation} & \textbf{Share} & \textbf{Release} \\
+    \midrule
+    Prover reward reserve         & 30\% & emissions, halving every 2 years \\
+    Team                          & 18\% & 1-year cliff, then 3 years linear \\
+    Investors                     & 15\% & 1-year cliff, then 2 years linear \\
+    Ecosystem and grants          & 14\% & 4 years linear \\
+    Foundation treasury           & 12\% & governance-controlled, 4 years \\
+    Community and testnet provers & 8\%  & 25\% at launch, rest over 12 months \\
+    Liquidity                     & 3\%  & at launch \\
+    \bottomrule
+  \end{tabular}
+\end{widetable}
+
+\paragraph{Sustainability.}
+Emissions fall geometrically while burns grow with usage. For scale: proving every
+Ethereum block, at about 600M cycles per block~\cite{hypercube} and 7{,}200 blocks a
+day, is about $1.6\times10^{15}$ cycles a year; at \$0.01 per million cycles, about
+40\% above today's CPU cost, that is \$16M of fees and \$0.8M burned a year. This
+illustrates the mechanism; it is not a forecast. Compared with PROVE
+(staking and auctions)~\cite{succinct-network}, ZKC (inflation falling from 7\% to
+3\%)~\cite{boundless-zkc} and LA (a fixed 4\% emission)~\cite{lagrange-la}, ORCN
+differs in two ways: rewards are split \emph{within} one request among its chunk
+provers and aggregator, and the subsidy per cycle is capped by the measured cost of
+proving.

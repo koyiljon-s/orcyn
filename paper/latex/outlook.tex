@@ -1,0 +1,52 @@
+% outlook.tex -- competitive landscape, roadmap, team, risks, disclaimer.
+\section{Landscape and roadmap}
+\label{sec:outlook}
+
+\paragraph{Competitive landscape.}
+Existing prover networks scale \emph{throughput}: many requests served by many
+provers (Table~\ref{tab:landscape}). Splitting one large proof happens only
+\emph{inside} one operator's trusted cluster. Orcyn moves the split \emph{across}
+operators who do not trust each other, by checking inside the aggregator proof that
+the chunks join up. It is complementary rather than a replacement: its programs are
+ordinary SP1 programs, an Orcyn prover can itself be a GPU cluster, and any zkVM with
+recursive verification could support the approach.
+
+\begin{widetable}[!h]
+  \centering
+  \small
+  \caption{Prover networks compared, from public documentation.}
+  \label{tab:landscape}
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\linewidth}{@{}l l Y Y@{}}
+    \toprule
+    \textbf{Network} & \textbf{Token} & \textbf{How a request is served} & \textbf{Large proofs} \\
+    \midrule
+    Succinct~\cite{succinct-network} & PROVE & auction; one prover wins each request & winner's own GPU cluster~\cite{sp1-cluster} \\
+    Boundless~\cite{boundless-zkc}   & ZKC   & one prover locks each request with collateral & prover's own cluster~\cite{bento} \\
+    Lagrange~\cite{lagrange-la}      & LA    & operators on EigenLayer; stake sets eligibility & no public description of cross-operator splitting \\
+    \best \textbf{Orcyn}             & ORCN  & one request split across many provers & \textbf{independent, untrusted provers; joined in the zkVM} \\
+    \bottomrule
+  \end{tabularx}
+\end{widetable}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item \textbf{Dec 2026, prototype (done):} sharded proving on SP1, coordinator with leases, CLI, measured on Google Cloud.
+  \item \textbf{Q1 2027, testnet:} prover keys and attribution, verification on submission, deadlines, GPU provers, tree aggregation.
+  \item \textbf{Q2 2027, incentivised testnet:} staking, escrow and slashing contracts on an Ethereum L2.
+  \item \textbf{Q3 2027, mainnet beta:} permissionless provers, token launch, Groth16 verification on Ethereum.
+  \item \textbf{2028, decentralisation:} on-chain job market replacing the coordinator; other zkVMs.
+\end{itemize}
+
+\paragraph{Risks.}
+The speed-up is limited by flat aggregation until tree aggregation is built. Results
+come from one workload, CPU provers and one run per configuration, and attribution,
+slashing and the token are not implemented. Orcyn depends on SP1's soundness, and
+SP1 has not been formally verified. Established networks could add cross-operator
+sharding. Token value and regulation are uncertain. Provers see inputs, so private
+workloads are excluded for now.
+
+\vspace{4pt}
+\noindent{\footnotesize\color{ocmuted}\textbf{Disclaimer.} This paper describes a
+research prototype and a proposed token model for discussion. It is not an offer of
+securities or investment advice. Parameters, timelines and the token name may change.}

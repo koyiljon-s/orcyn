@@ -1,33 +1,21 @@
-% design.tex -- Orcyn whitepaper, Design section.
-% Needs: \input{orcyn-style} in the preamble; figures/fig-architecture.pdf,
-%   fig-protocol.pdf, fig-lifecycle.pdf.
+% design.tex -- Orcyn whitepaper, Design section (condensed for the 10-page limit;
+%   full version in git history).
+% Needs: \input{orcyn-style} in the preamble; figures/fig-architecture.pdf, fig-protocol.pdf.
 % Describes the code as built: programs/hashchain/{lib,chunk,aggregator},
 %   crates/orcyn-api (queue, leases), crates/orcyn-worker (prover.rs, runner.rs).
 
 \section{Design}
 \label{sec:design}
 
-Orcyn proves one computation with several provers and returns a single proof
-that anyone can verify. This section describes the parties
-(\S\ref{sec:design-overview}), how a computation is split
-(\S\ref{sec:design-split}) and recombined (\S\ref{sec:design-agg}), what the
-verifier checks (\S\ref{sec:design-verify}), and how the coordinator assigns work
-(\S\ref{sec:design-coord}).
-
 \subsection{Overview}
 \label{sec:design-overview}
 
-Figure~\ref{fig:architecture} shows the four parties.
-\begin{itemize}
-  \item The \textbf{requester} wants a proof of a computation. It submits the
-        program and its inputs and later downloads the proof.
-  \item The \textbf{coordinator} stores programs, inputs and proofs, keeps a queue
-        of jobs, and hands each job to one prover at a time.
-  \item \textbf{Provers} pull jobs from the coordinator, prove them with SP1, and
-        submit the proofs. One of them also proves the aggregation job.
-  \item The \textbf{verifier} checks the final proof. It may be the requester,
-        anyone else, or a smart contract.
-\end{itemize}
+Figure~\ref{fig:architecture} shows the four parties. The \textbf{requester}
+submits a program and its inputs and later downloads the proof. The
+\textbf{coordinator} stores programs, inputs and proofs, keeps a queue of jobs,
+and hands each job to one prover at a time. \textbf{Provers} pull jobs, prove them
+with SP1 and submit the proofs; one of them also proves the aggregation job. The
+\textbf{verifier}, which may be anyone or a smart contract, checks the final proof.
 
 In short, Orcyn is \emph{distributed} (the proving work runs on many machines),
 \emph{centrally coordinated} (one coordinator assigns the work),
@@ -50,132 +38,70 @@ We view the computation as a state machine: a step function $f$ applied $n$ time
 to a start state $s_0$, giving the result $s_n = f^n(s_0)$. Our workload is a
 SHA-256 hash chain, $f(s) = \mathrm{SHA256}(s)$, which stands in for any
 computation that moves through checkable states, such as a rollup processing
-blocks.
-
-Orcyn proves such a computation in three steps (Figure~\ref{fig:protocol}).
+blocks. Orcyn proves it in three steps (Figure~\ref{fig:protocol}).
 
 \paragraph{1. Execute once.}
 The requester runs the computation once without proving it and records
 \emph{checkpoints}: the states $s_k, s_{2k}, \ldots$ at the chunk boundaries.
 Execution is cheap compared with proving: 1.1\,s for our largest job, against
-more than 1{,}300\,s to prove it (\S\ref{sec:eval}). Checkpoints are only hints:
-nothing in the protocol trusts them.
+more than 1{,}300\,s to prove it. Checkpoints are only hints: nothing in the
+protocol trusts them.
 
 \paragraph{2. Prove the chunks.}
-Chunk $i$ is the program run from checkpoint $s_{(i-1)k}$ for $k$ steps.
-Its input is the start state, the number of steps and a prover identifier. The
+Chunk $i$ is the program run from checkpoint $s_{(i-1)k}$ for $k$ steps. The
 \emph{chunk program} runs the steps inside SP1 and \emph{commits}, that is, writes
 into the proof's public output, the record
-\[
-  \mathit{out}_i = (\mathit{start}_i,\ \mathit{end}_i,\ \mathit{steps}_i,\ \mathit{prover}_i).
-\]
-A valid chunk proof therefore shows that $\mathit{end}_i = f^{\mathit{steps}_i}(\mathit{start}_i)$.
-In our workload a state is 32 bytes, so the states are committed directly; for
-larger states, the chunk would commit their hashes. Chunks are independent, so
-any number of provers can prove them at the same time.
+$\mathit{out}_i = (\mathit{start}_i, \mathit{end}_i, \mathit{steps}_i, \mathit{prover}_i)$.
+A valid chunk proof therefore shows that
+$\mathit{end}_i = f^{\mathit{steps}_i}(\mathit{start}_i)$. Chunks are independent,
+so any number of provers can prove them at the same time.
 
 \paragraph{3. Aggregate.}
-An \emph{aggregator program} combines the chunk proofs into one proof, described next.
+The \emph{aggregator program} is itself an SP1 program. Its input is the requested
+start state $s_0$, a digest $\mathit{vk}_c$ of the chunk program's verifying key,
+and the chunk outputs $\mathit{out}_1,\ldots,\mathit{out}_m$ in order; the chunk
+proofs are attached as \emph{deferred proofs}, checked recursively when the
+aggregator is proven. For each chunk, the aggregator (i)~calls SP1's in-program
+verifier with $\mathit{vk}_c$ and the hash of $\mathit{out}_i$, (ii)~checks that
+$\mathit{start}_1 = s_0$ and $\mathit{start}_{i+1} = \mathit{end}_i$, and
+(iii)~adds $\mathit{steps}_i$ to a running total. If any check fails, the program
+stops with an error, and a program that stops with an error cannot be proven.
+Otherwise it commits
+$\mathit{out}_\text{agg} = (s_0, \mathit{end}_m, \sum_i \mathit{steps}_i, m, \mathit{vk}_c)$.
+
+The result is an ordinary compressed SP1 proof of constant size (1.27\,MB),
+whatever the number of chunks; like any SP1 proof, it can be wrapped into a small
+Groth16 proof for Ethereum (not measured). We use one aggregation job (\emph{flat
+aggregation}); applying the same program to groups of proofs would form a
+\emph{tree} whose nodes any prover can take, which we leave to future work.
 
 \begin{widefigure}[t]
   \centering
-  \includegraphics[width=\ifdim\linewidth<10cm \linewidth\else 0.9\linewidth\fi]{figures/fig-protocol.pdf}
+  \includegraphics[width=\ifdim\linewidth<10cm \linewidth\else 0.86\linewidth\fi]{figures/fig-protocol.pdf}
   \caption{The protocol. (1) The computation is executed once to record checkpoints. (2) Each chunk is proven by a different prover, and each chunk proof commits to its start and end state. (3) The aggregator verifies every chunk proof inside SP1 and checks that the chunks form one unbroken run from the requested start state. Any inconsistency means no proof can be produced.}
   \label{fig:protocol}
 \end{widefigure}
 
-\subsection{Recursive aggregation}
-\label{sec:design-agg}
-
-The aggregator is itself an SP1 program, so its execution is proven like any
-other. Its input is
-(i) the requested start state $s_0$, supplied by the requester;
-(ii) a digest of the chunk program's verifying key, $\mathit{vk}_c$, which
-identifies the chunk program; and
-(iii) the public outputs $\mathit{out}_1,\ldots,\mathit{out}_m$ of the chunk proofs, in chunk order.
-The chunk proofs themselves are attached as \emph{deferred proofs}: SP1 checks
-them when the aggregator is proven, so verifying a chunk proof costs a recursive
-check rather than a re-execution of the chunk.
-
-For each chunk in order, the aggregator
-\begin{enumerate}
-  \item calls SP1's in-program verifier with $\mathit{vk}_c$ and the hash of
-        $\mathit{out}_i$, which asserts that a valid proof of the chunk program
-        with exactly these public outputs exists;
-  \item checks that the chunk starts where the chain currently is:
-        $\mathit{start}_1 = s_0$ and $\mathit{start}_{i+1} = \mathit{end}_i$;
-  \item adds $\mathit{steps}_i$ to a running total.
-\end{enumerate}
-If any check fails, the program stops with an error. A program that stops with an
-error cannot be proven, so no aggregation proof exists. Otherwise it commits
-\[
-  \mathit{out}_\text{agg} = (s_0,\ \mathit{end}_m,\ \textstyle\sum_i \mathit{steps}_i,\ m,\ \mathit{vk}_c).
-\]
-The result is an ordinary compressed SP1 proof of constant size (1.27\,MB in our
-measurements), whatever the number of chunks. Like any SP1 proof, it can be
-wrapped into a small Groth16 or PLONK proof for verification on Ethereum; we have
-not measured this step.
-
-The chunks are combined by one aggregation job (\emph{flat aggregation}). For many
-chunks, the same program can be applied to groups of chunk proofs and then to
-their aggregates, forming a tree in which every node is a job any prover can take;
-we leave tree aggregation to future work (\S\ref{sec:limitations}).
-
 \subsection{What the verifier checks}
 \label{sec:design-verify}
 
-The verifier knows the computation it asked for: the aggregator program, the
-chunk program, the start state $s_0$ and the number of steps $n$. It accepts the
-result $s$ if
-\begin{enumerate}
-  \item the final proof is valid for the aggregator program's verifying key, and
-  \item its public output is $(s_0,\ s,\ n,\ \cdot,\ \mathit{vk}_c)$ with the expected
-        $s_0$, $n$ and chunk program $\mathit{vk}_c$.
-\end{enumerate}
-Then $s = f^n(s_0)$ (\S\ref{sec:security-soundness}). The verifier does not need
-the checkpoints, the chunk proofs or the number of chunks.
+The verifier accepts the result $s$ if the final proof is valid for the aggregator
+program's verifying key and its public output is $(s_0, s, n, \cdot, \mathit{vk}_c)$
+with the expected start state $s_0$, step count $n$ and chunk program
+$\mathit{vk}_c$. Then $s = f^n(s_0)$ (\S\ref{sec:security-soundness}). It needs
+neither the checkpoints nor the chunk proofs.
 
 \subsection{Coordinator and job lifecycle}
 \label{sec:design-coord}
 
-\paragraph{Requests and jobs.}
-A request is either a single proof or a \emph{group}: $m$ chunk jobs and one
-aggregation job. The aggregation job stays locked until every chunk job is
-fulfilled; the coordinator then queues it and passes the chunk proofs to its
-prover in chunk order.
-
-\paragraph{Pull-based assignment.}
-Provers \emph{pull} work: an idle prover asks the coordinator for a job over
-HTTP, authenticating with a worker token. (Our deployment used plain HTTP inside
-a private cloud network; a public deployment would add TLS.) The queue is a Postgres table; a claim
-locks one queued row with \texttt{FOR UPDATE SKIP LOCKED}, so concurrent provers
-never receive the same job and no separate lock service is needed. Pulling also
-means provers need no public address: they can sit behind a firewall or NAT.
-
-\paragraph{Leases.}
-A claimed job comes with a \emph{lease} of 60\,s. While proving, the prover sends a
-heartbeat every 10\,s, which extends the lease. A background task, the
-\emph{lease reaper}, runs every 10\,s and returns jobs with expired leases to the
-queue, so a prover that crashes or disconnects loses its job within about a
-minute (Figure~\ref{fig:lifecycle}). Any request from a prover that has lost its
-lease is refused, and the prover drops the job.
-
-\paragraph{Failures and retries.}
-A prover that cannot prove a job reports a failure and says whether it is
-retryable. Retryable failures are queued again, up to three attempts in total.
-Permanent failures, such as malformed input or a program that stops with an
-error, fail the job at once; a failed chunk or aggregation job fails its whole
-group. This is how a forged checkpoint ends: the aggregator stops, and the request
-fails without a proof.
-
-\paragraph{What the coordinator does not do.}
-The coordinator does not verify proofs. Each prover checks its own proof before
-submitting it, but correctness does not depend on this check or on the coordinator:
-the aggregator verifies every chunk proof, and the verifier checks the final one.
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{figures/fig-lifecycle.pdf}
-  \caption{Job lifecycle. A job is claimed and proven under a 60\,s lease renewed by heartbeats every 10\,s. If the lease expires, the job returns to the queue. A retryable error is retried up to three attempts; a permanent error fails the job.}
-  \label{fig:lifecycle}
-\end{figure}
+A request is a \emph{group} of $m$ chunk jobs and one aggregation job, which stays
+locked until every chunk is proven. Provers \emph{pull} work over HTTP with a worker
+token, so they need no public address. (Our deployment used plain HTTP inside a
+private cloud network; a public deployment would add TLS.) The queue is a Postgres
+table; a claim locks one row with \texttt{FOR UPDATE SKIP LOCKED}, so concurrent
+provers never receive the same job. A claimed job carries a 60\,s \emph{lease},
+extended by a heartbeat every 10\,s; a background task returns expired jobs to the
+queue, so a crashed prover loses its job within about a minute. Retryable failures
+are retried up to three attempts; a permanent failure, such as an aggregator that
+stops on a forged checkpoint, fails the group without a proof. The coordinator does
+not verify proofs: correctness rests on the aggregator and the verifier.

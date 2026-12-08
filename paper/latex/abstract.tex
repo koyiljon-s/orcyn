@@ -21,3 +21,6 @@ adds about one second. Orcyn recovers from a prover that fails mid-chunk and
 rejects a forged checkpoint. Splitting is slower for small jobs: a simple cost
 model, fitted on proofs of up to 6.66M cycles, puts the break-even at about 10M
 cycles and predicted the 26.6M-cycle single-prover time within 1.6\%.
+Finally, we propose a token model for an open Orcyn network, in which provers
+stake to take part, are slashed for invalid or abandoned work, and are paid per
+verified cycle, with rewards capped by the measured cost of proving.

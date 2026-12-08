@@ -1,148 +1,81 @@
-% security.tex -- Orcyn whitepaper, Security section.
-% Needs: \input{orcyn-style} in the preamble.
+% security.tex -- Orcyn whitepaper, Security section (condensed for the 10-page limit;
+%   full version in git history).
 % Evidence: Session A (A4a forged checkpoint, A4b reorder), Session B (E5 kill, E6 forged checkpoint).
-% Status of each claim matches paper/README.md "Claims and evidence".
 
 \section{Security}
 \label{sec:security}
 
 Orcyn's main security goal is that \emph{the final proof is correct even if the
-coordinator and every prover are dishonest}. This section states the threat model
-(\S\ref{sec:security-model}), argues soundness (\S\ref{sec:security-soundness}),
-and then discusses liveness, attribution and what Orcyn does not protect.
-Table~\ref{tab:threats} summarises the attacks.
+coordinator and every prover are dishonest}. Table~\ref{tab:threats} summarises
+the attacks.
 
 \subsection{Threat model}
 \label{sec:security-model}
 
-\paragraph{Adversary.}
 The adversary controls the coordinator and any number of provers, and may make
 them deviate arbitrarily: hand out wrong checkpoints, reorder or drop chunks,
-submit invalid proofs, or stop responding.
-
-\paragraph{Assumptions.}
-\begin{enumerate}
-  \item \emph{SP1 is sound}: no one can produce a valid proof that a program
-        produced an output it does not produce on some input. This includes the
-        recursive verification of deferred proofs.
-  \item \emph{SHA-256 is collision resistant}, so a hash of a chunk's public output
-        identifies that output.
-  \item \emph{The verifier knows what it asked for}: the aggregator and chunk
-        programs (through their verifying keys), the start state $s_0$ and the
-        number of steps $n$.
-\end{enumerate}
-
-\paragraph{Goals.}
-\emph{Soundness}: if the verifier accepts a result $s$, then $s = f^n(s_0)$.
-\emph{Liveness}: if the coordinator is honest and enough provers are honest, every
-request eventually completes.
-
-\paragraph{Out of scope.}
-Confidentiality of the program and inputs, a coordinator that refuses service,
-side channels, and bugs in SP1 itself.
+submit invalid proofs, or stop responding. We assume that (1)~\emph{SP1 is sound},
+including the recursive verification of deferred proofs; (2)~\emph{SHA-256 is
+collision resistant}; and (3)~\emph{the verifier knows what it asked for}: the two
+programs, $s_0$ and $n$. Confidentiality, side channels and bugs in SP1 itself are
+out of scope.
 
 \subsection{Soundness}
 \label{sec:security-soundness}
 
 \begin{quote}
-\emph{Claim.} If the final proof is valid for the aggregator program and its public
-output is $(s_0, s, n, m, \mathit{vk}_c)$ for the expected $s_0$, $n$ and
-$\mathit{vk}_c$, then $s = f^n(s_0)$.
+\emph{Claim.} Suppose the final proof is valid for the aggregator program, and its
+public output is $(s_0, s, n, m, \mathit{vk}_c)$ with the expected values of $s_0$,
+$n$ and $\mathit{vk}_c$. Then $s = f^n(s_0)$.
 \end{quote}
 
-\emph{Argument.} Because SP1 is sound, the aggregator program ran to completion on
-some input and committed this output. It stops with an error unless, for every
-chunk $i = 1, \ldots, m$, a valid proof of the program identified by
-$\mathit{vk}_c$ exists with public output $\mathit{out}_i =
-(\mathit{start}_i, \mathit{end}_i, \mathit{steps}_i, \cdot)$. Again by soundness,
-and because $\mathit{vk}_c$ is the expected chunk program, each such proof shows
-$\mathit{end}_i = f^{\mathit{steps}_i}(\mathit{start}_i)$. The aggregator also
-checked $\mathit{start}_1 = s_0$ and $\mathit{start}_{i+1} = \mathit{end}_i$, and
-committed $s = \mathit{end}_m$ and $n = \sum_i \mathit{steps}_i$. Composing the
-chunks gives
+\emph{Argument.} Because SP1 is sound, the aggregator ran to completion and
+committed this output. It stops with an error unless, for every chunk $i$, a valid
+proof of the program $\mathit{vk}_c$ exists with output
+$(\mathit{start}_i, \mathit{end}_i, \mathit{steps}_i, \cdot)$, so that
+$\mathit{end}_i = f^{\mathit{steps}_i}(\mathit{start}_i)$. It also checked
+$\mathit{start}_1 = s_0$ and $\mathit{start}_{i+1} = \mathit{end}_i$, and committed
+$s = \mathit{end}_m$ and $n = \sum_i \mathit{steps}_i$. Composing the chunks gives
 \[
   s = \mathit{end}_m = f^{\mathit{steps}_m}\big(\cdots f^{\mathit{steps}_1}(s_0)\cdots\big) = f^{n}(s_0). \qquad\square
 \]
 
-Three consequences follow directly.
 \begin{itemize}
   \item \emph{Gaps, overlaps and reordering} all break a link
         $\mathit{start}_{i+1} = \mathit{end}_i$, so they produce no proof. We
-        tested reordering (Session~A) and forged checkpoints (Sessions~A and~B,
-        \S\ref{sec:eval-attack}); gaps and overlaps are covered by the same check
-        but were not run as separate experiments.
-  \item \emph{Checkpoints need no trust.} The argument never uses the checkpoints:
-        it relies only on the links checked inside the aggregator. A wrong
-        checkpoint therefore yields \emph{no proof, never a false proof}.
-  \item \emph{The verifier's checks matter.} The aggregator takes $\mathit{vk}_c$
-        and $s_0$ as inputs and only \emph{reports} them, together with $n$. A
-        verifier that skipped these checks could accept a proof of a different
-        program, a different start state, or fewer steps. Checking three values in
-        the public output closes this gap (\S\ref{sec:design-verify}).
+        tested reordering and forged checkpoints (\S\ref{sec:eval-attack}); gaps
+        and overlaps are covered by the same check but were not run separately.
+  \item \emph{Checkpoints need no trust.} The argument never uses them, so a wrong
+        checkpoint yields \emph{no proof, never a false proof}.
+  \item \emph{The verifier's checks matter.} The aggregator only \emph{reports}
+        $s_0$, $n$ and $\mathit{vk}_c$; a verifier that skipped checking them could
+        accept a proof of another program, start state or step count.
 \end{itemize}
 
-\subsection{Liveness}
+\subsection{Liveness and attribution}
 \label{sec:security-liveness}
 
-Liveness relies on the coordinator: a dishonest coordinator can delay or refuse
-any request, but cannot make it produce a wrong proof. With an honest coordinator,
-leases handle provers that crash or disconnect: a silent prover loses its job
-within about a minute and another prover takes it. In E5 a prover killed
-mid-chunk cost about one chunk of time, and the request still completed
-(\S\ref{sec:eval-faults}).
+A dishonest coordinator can delay a request but cannot make it produce a wrong
+proof. Leases handle provers that crash: in E5 a prover killed mid-chunk cost
+about one chunk of time and the request still completed (\S\ref{sec:eval-faults}).
+The prototype does not yet stop three ways of wasting time: an \emph{invalid
+proof} is caught only by the aggregator, failing the whole request; \emph{wrong
+checkpoints} fail a request after all chunks are proven (E6); and a prover may
+\emph{hold a job} by sending heartbeats without finishing. Verification on
+submission, per-chunk deadlines and the staking and slashing of
+\S\ref{sec:tokenomics} address these.
 
-Dishonest provers can still waste time, in three ways the prototype does not yet
-prevent:
-\begin{itemize}
-  \item \emph{Invalid proofs.} The coordinator does not verify chunk proofs on
-        submission, so an invalid proof is only caught by the aggregator, and the
-        whole request fails. Verifying each proof on submission would catch it
-        early and identify the prover.
-  \item \emph{Wrong checkpoints} make a request fail after all chunks are proven,
-        as in E6. Comparing chunk outputs with the requester's execution would
-        locate the faulty chunk so that only it is redone.
-  \item \emph{Holding a job.} A prover that keeps sending heartbeats without
-        finishing keeps its lease. A per-job deadline, or giving the same chunk to
-        a second prover, would bound this delay.
-\end{itemize}
-In an open network these attacks would also need economic penalties
-(\S\ref{sec:security-scope}).
-
-\subsection{Attribution of work}
-\label{sec:security-attribution}
-
-If provers are paid per chunk, a prover could try to submit a copy of another
-prover's proof. The chunk program prevents this by design: each chunk commits a
-prover identifier in its public output, so a copied proof still names the original
-prover, and changing the identifier changes the output and invalidates the proof.
-In the prototype, however, the identifier is set when the requester plans the job,
-not by the prover that claims it, and there are no payments. Enforcing attribution
-requires the claiming prover to write its own key into the chunk input and the
-coordinator to check it on submission. This property is designed but \emph{not
-yet implemented}.
-
-\subsection{What Orcyn does not protect}
-\label{sec:security-scope}
-
-\begin{itemize}
-  \item \emph{Confidentiality.} Provers and the coordinator see the program and
-        its inputs; only the verifier sees nothing but the public output. Proving
-        without revealing inputs to the prover would need different techniques,
-        such as proof generation under secure multi-party computation, at a large
-        cost.
-  \item \emph{An open prover set.} Our deployment is permissioned: provers share a
-        token and run on a private network. Because correctness does not depend
-        on trusting provers, the protocol could be opened to anyone, but that
-        requires Sybil resistance, payments and penalties.
-  \item \emph{Availability} against a dishonest coordinator, as discussed above.
-\end{itemize}
+If provers are paid per chunk, one could submit a copy of another's proof. Each
+chunk commits a prover identifier, so a copied proof still names the original
+prover. In the prototype, however, the identifier is set when the job is planned,
+not by the claiming prover: attribution is designed but \emph{not yet implemented}.
 
 \begin{widetable}[t]
   \centering
   \small
-  \caption{Threats and defences. ``No proof'' means the request fails and no proof is produced.}
+  \caption{Threats and defences. ``No proof'' means the request fails and no proof is produced. A4a/A4b: Session~A attacks; E5, E6: Session~B runs.}
   \label{tab:threats}
-  \renewcommand{\arraystretch}{1.2}
+  \renewcommand{\arraystretch}{1.15}
   \begin{tabularx}{\linewidth}{@{}l Y Y Y l@{}}
     \toprule
     \textbf{Who} & \textbf{Attack} & \textbf{Result} & \textbf{Defence} & \textbf{Evidence} \\
@@ -153,16 +86,14 @@ yet implemented}.
     Prover or coord. & gap or overlap & no proof & aggregator link check & argument \\
     Prover & proof of another program & no proof & $\mathit{vk}_c$ check in aggregator and by verifier & argument \\
     Prover & fewer steps than asked & proof rejected & verifier checks $n$ & argument \\
-    Prover & invalid proof & no proof & recursive verification & argument \\
     \addlinespace[3pt]
-    \tgroup{5}{Liveness}
+    \tgroup{5}{Liveness and incentives}
     Prover & crash or silence & chunk reassigned & 60\,s lease, heartbeats & E5 \\
-    Prover & holds a job, never finishes & delay & none yet (deadline) & -- \\
-    Coordinator & refuses or delays work & delay & none (out of scope) & -- \\
-    \addlinespace[3pt]
-    \tgroup{5}{Other}
-    Prover & copies another's proof & -- & prover id in output (designed, not enforced) & -- \\
-    Prover or coord. & reads inputs & succeeds & none (out of scope) & -- \\
+    Prover & invalid proof & request fails & verify on submission; slash (\S\ref{sec:tokenomics}) & proposed \\
+    Prover & holds a job, never finishes & delay & deadline; slash (\S\ref{sec:tokenomics}) & proposed \\
+    Prover & many fake identities & network flooded & minimum stake (\S\ref{sec:tokenomics}) & proposed \\
+    Prover & copies another's proof & stolen reward & prover id in output & designed \\
+    Coordinator & refuses or delays work & delay & decentralised job market (roadmap) & -- \\
     \bottomrule
   \end{tabularx}
 \end{widetable}

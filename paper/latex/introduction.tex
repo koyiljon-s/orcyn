@@ -1,0 +1,36 @@
+% introduction.tex -- problem and market. Market figures are third-party estimates.
+\section{Introduction}
+\label{sec:intro}
+
+Zero-knowledge proofs let anyone check that a computation was done correctly
+without redoing it, and are becoming the trust layer of blockchains: rollups,
+bridges and coprocessors all depend on them. A zkVM such as SP1 proves an
+ordinary program. Checking the proof takes milliseconds; producing it is slow and
+memory-hungry. In our measurements, proving a 26.6M-cycle program on one 8-core
+machine took 22 minutes and 101\,GB of memory, and a 62\,GB machine could not prove
+it at all (\S\ref{sec:eval}). Real workloads are larger still: proving one Ethereum
+block takes on the order of 600 million cycles and a cluster of GPUs~\cite{hypercube}.
+
+\paragraph{Networks scale throughput, not job size.}
+Prover networks such as Succinct~\cite{succinct-network},
+Boundless~\cite{boundless-zkc} and Lagrange~\cite{lagrange-la} let many
+independent provers sell proving capacity, but each request is still assigned to
+\emph{one} prover, who must own enough hardware for the whole job. To prove large
+jobs fast, operators build private clusters (SP1 Cluster~\cite{sp1-cluster},
+Bento~\cite{bento}) that split a proof across their own trusted machines. Large
+proofs are therefore served only by the few operators who can afford such
+clusters. Meanwhile, analysts estimate the zero-knowledge proof market at about
+\$1.5 billion in 2025, growing 22--31\% a year to about \$5 billion by
+2030~\cite{gvr-market,brc-market}; the estimates vary between publishers, but all
+point to demand growing faster than the supply of large-scale provers.
+
+\paragraph{Orcyn.}
+Orcyn lets \emph{many independent, untrusted} provers cooperate on \emph{one}
+proof. It splits a computation into chunks, has different provers prove them in
+parallel, and combines the chunk proofs into a single proof inside the zkVM. No
+prover, and not the coordinator, has to be trusted: a wrong or forged chunk
+produces no proof, never a false one. We describe the design (\S\ref{sec:design}),
+its security (\S\ref{sec:security}), measurements on Google Cloud
+(\S\ref{sec:eval}), a proposed token model that turns the protocol into an open
+market (\S\ref{sec:tokenomics}), and the landscape and roadmap
+(\S\ref{sec:outlook}).
