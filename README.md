@@ -64,3 +64,7 @@ The test network runs on demand, so ask for an API address and key to try it.
 ## Status
 
 Research prototype, built for a university project (December 2026). Not yet included: tree aggregation, GPU provers, input privacy (provers see the inputs) and an open, permissionless prover set.
+
+## License
+
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), at your option.

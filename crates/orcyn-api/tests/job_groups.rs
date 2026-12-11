@@ -1,4 +1,4 @@
-//! Job-group rules in the queue (BluePrint §6), against a real Postgres.
+//! Job-group rules in the queue (design doc §6), against a real Postgres.
 //!
 //! `#[sqlx::test]` creates a fresh database for every test, applies all
 //! migrations, and drops it afterwards, so the dev database is never touched.

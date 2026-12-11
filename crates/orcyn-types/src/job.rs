@@ -68,7 +68,7 @@ impl JobStatus {
     }
 }
 
-/// What a row in the job table stands for (BluePrint §6, job groups).
+/// What a row in the job table stands for (design doc §6, job groups).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JobKind {

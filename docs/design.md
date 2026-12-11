@@ -1,4 +1,4 @@
-# Orcyn Blueprint
+# Orcyn Design
 
 Orcyn is a zero-knowledge prover network for SP1 programs.
 Users submit an SP1 program (ELF) plus input, and the network returns a verifiable proof.
@@ -91,7 +91,7 @@ orcyn/
 │       └── docker-compose.yml  # Postgres for local dev (host port 5433)
 ├── .github/workflows/
 │   └── release-cli.yml         # tag vX.Y.Z → orcyn binaries for macOS/Linux → GitHub Release
-├── docs/                       # BluePrint.md (this), Concepts.md (concept guide)
+├── docs/                       # design.md (this), Concepts.md (concept guide)
 ├── web/                        # Landing page (Next.js static export → Cloudflare); public/install.sh
 └── paper/                      # whitepaper notes (README.md) and results/ (CSV, logs)
 ```

@@ -1,4 +1,4 @@
-//! Job groups: one request proven by several provers (BluePrint §6).
+//! Job groups: one request proven by several provers (design doc §6).
 
 use serde::{Deserialize, Serialize};
 

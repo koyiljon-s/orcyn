@@ -1,5 +1,5 @@
 //! Job groups: one request split into chunk jobs plus an aggregation job
-//! (BluePrint §6). The requester plans the chunks (one stdin each); the
+//! (design doc §6). The requester plans the chunks (one stdin each); the
 //! checkpoints in them are untrusted, since a wrong one only makes the
 //! aggregation fail.
 
