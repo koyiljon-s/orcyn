@@ -1,14 +1,11 @@
 # Orcyn Blueprint
 
-Orcyn is a zero-knowledge prover network for SP1 programs, inspired by the Succinct Prover Network.
+Orcyn is a zero-knowledge prover network for SP1 programs.
 Users submit an SP1 program (ELF) plus input, and the network returns a verifiable proof.
 
-**Current goals**
-- **Professor review, ~2026-12-14:** a working demo and a Bitcoin-style whitepaper (LaTeX) presenting something new: **cross-prover sharding** ([§6](#6-cross-prover-sharding-core-innovation)).
-  - Whitepaper title: **Orcyn: Parallel Zero-Knowledge Proving Across Untrusted Provers**
-  - One-line summary: *One proof request, executed once, proven in parallel by independent provers, and combined into a single proof that requires trusting none of them.*
-- **Y Combinator application:** landing page live at [orcyn.xyz](https://orcyn.xyz).
-- **Learning:** first large project in Rust and Kubernetes.
+**Core idea:** cross-prover sharding ([§6](#6-cross-prover-sharding-core-innovation)): one proof request, executed once, proven in parallel by independent provers, and combined into a single proof that requires trusting none of them.
+
+Whitepaper: [`paper/orcyn-whitepaper.pdf`](../paper/orcyn-whitepaper.pdf).
 
 ---
 
@@ -113,9 +110,9 @@ Later: `crates/orcyn-sdk/` (Rust client library), Kubernetes manifests under `de
 - Waitlist: Formspree (`NEXT_PUBLIC_WAITLIST_ENDPOINT`, baked in at build time from `web/.env.local`).
 - Deploy: `cd web && npm run build && npx wrangler@4.168.0 deploy`
 
-### Demo setup (decided 2026-12-04): plain VMs, Kubernetes after the review
+### Current setup: plain VMs
 
-For the professor demo and Session B, the containers run on **plain GCP VMs**, not GKE:
+For the experiments and the live demo, the containers run on **plain GCP VMs**, not GKE:
 
 ```
   orcyn CLI (laptop) ──▶ VM "orcyn-api" (e2-standard-2): orcyn-api + Postgres (Docker)
@@ -126,10 +123,10 @@ For the professor demo and Session B, the containers run on **plain GCP VMs**, n
 ```
 
 - Images from Artifact Registry (`us-central1-docker.pkg.dev/prover-network/orcyn/{orcyn-api,orcyn-worker}`), built by Cloud Build (`deploy/cloudbuild.yaml`).
-- Why not GKE yet: the demo and the paper need *separate machines proving in parallel*, not orchestration. VMs take ~3–4 h instead of 6–8 h, cost less, and avoid learning Kubernetes under deadline. The same images move to GKE later unchanged.
+- Why not GKE yet: the demo and the paper need *separate machines proving in parallel*, not orchestration. VMs are faster to set up and cost less. The same images move to GKE later unchanged.
 - Created for the session, **deleted right after**.
 
-### Later: GKE cluster (after the professor review)
+### Later: GKE cluster
 
 ```
                      ┌──────────────── GKE cluster (Spot CPU nodes) ─────────────────┐
@@ -145,7 +142,7 @@ For the professor demo and Session B, the containers run on **plain GCP VMs**, n
 - High-memory CPU machines (SP1 compressed/recursive proofs need far more than 8 GB). Exact size decided by the recursion check (session 1).
 - **Spot nodes** are cheap and the design tolerates them: a reclaimed node sends SIGTERM (worker requeues its job) or vanishes (lease expires, reaper requeues).
 - Created per session and deleted afterwards (manifests or scripts under `deploy/`). The free tier covers the management fee of one small zonal cluster.
-- No GPUs: the professor demo runs entirely on CPUs.
+- No GPUs yet: all measurements so far are on CPUs.
 
 ### Later (when there is funding)
 
@@ -404,53 +401,23 @@ api_keys(id, account_id, prefix, hash, created_at, revoked_at)
 
 ---
 
-## 10. Plan
+## 10. Status (December 2026)
 
-### Done (2026-11-13 → 2026-11-25)
-- [x] Cargo workspace, `orcyn-types`, Postgres schema + migrations
+- [x] Cargo workspace, `orcyn-types`, Postgres schema and migrations
 - [x] `orcyn-api`: API keys, proof requests, artifacts, worker protocol, lease reaper
-- [x] `orcyn-worker`: claim, execute, prove, verify, heartbeat, submit, retry/permanent failures
-- [x] `programs/fibonacci` + stdin tool; end to end locally (mock + real CPU core proof)
-- [x] Landing page live at orcyn.xyz (Cloudflare), waitlist on Formspree
+- [x] `orcyn-worker`: claim, execute, prove, verify, heartbeat, submit, retries
+- [x] Chunk and aggregator SP1 programs (`programs/hashchain`); job groups in the API
+- [x] `orcyn` CLI with live status and an installer (GitHub Releases)
+- [x] Docker images (Cloud Build → Artifact Registry) and VM scripts (`deploy/vm/`)
+- [x] Experiments on GCP: 1/2/4 provers, worker kill, forged checkpoint (`paper/results/`)
+- [x] Whitepaper (`paper/`) and live demo
+- [x] Landing page at orcyn.xyz (Cloudflare)
 
-### Professor demo + whitepaper (2026-11-30 → ~2026-12-14)
+### Next
+- Kubernetes on GKE: Postgres, API with a persistent disk, workers, Secrets; Spot high-memory node pool
+- `orcyn-sdk`; permanent API at `api.orcyn.xyz`
 
-| Days | Demo | Whitepaper |
-|---|---|---|
-| 1–2 | Chunk + aggregator programs, executed locally; **session 1**: recursion check on one cloud VM (~1 h) | Related-work reading, outline |
-| 3–7 | Job groups in the API; sharding end to end locally (execute/mock) | Draft protocol, security analysis |
-| 6–8 | Docker images (Cloud Build → Artifact Registry) ✅ 2026-12-04 | |
-| 9–10 | **Session B on plain VMs**: 1/2/4 workers, worker-kill, attack; **record backup video**; delete VMs | Measured results, figures |
-| 11–14 | Rehearse | Revise, final PDF (LaTeX, start only when the user says so) |
-
-**Status 2026-12-04:** steps 1–4 done (recursion on a VM, job groups, worker aggregation, `orcyn` CLI with live status). Step 5 (images) done: `orcyn-api` 37 MB, `orcyn-worker` 64 MB, tag `20261204-1927`. **Kubernetes skipped for the demo** (decided 2026-12-04).
-
-| Date | Work |
-|---|---|
-| 5–7 Dec | **Session B on VMs** (~4 h in one sitting, ~$2–4): runbook and scripts in `deploy/vm/` |
-| 8 Dec | Full rehearsal of the **live** demo (no video: decided 2026-12-04) |
-| 9–14 Dec | Paper |
-
-**Presentation day:** live, on the same VMs (~2 h). Start the real sharded job first (it takes 6–10 min), show the attack and the worker kill while it proves. Local mock workers are the fallback.
-
-**Deferred to after the review (decided 2026-12-04):** GitHub login (API keys are enough for the demo), Kubernetes. **CLI installer built 2026-12-06** (during Session B).
-
-### Demo script (~5 min)
-1. Landing page and the idea in one diagram
-2. Submit one long hash-chain job; the coordinator executes it once and splits it into chunks
-3. Several workers prove chunks in parallel; live status per chunk
-4. Kill one worker mid-proof: its lease expires, another worker takes the chunk
-5. Tamper with one checkpoint: aggregation refuses to produce a proof
-6. Aggregator produces one proof; verify it; show single-prover vs sharded timing
-7. (Say) in production the workers run on Kubernetes and scale with one command (future work)
-
-### After the professor review
-- **Kubernetes on GKE**: manifests for Postgres, API (with a persistent disk), workers, Secrets; Spot high-memory node pool (moved here from the demo plan on 2026-12-04)
-- `orcyn-sdk` (CLI and its installer are done)
-- Deploy the API permanently to `api.orcyn.xyz`
-- YC demo video
-
-## 11. Later (out of scope for the demo)
+## 11. Later
 
 - GitHub OAuth device-flow login (see §9)
 - **Private inputs** (keep user inputs hidden from provers: TEEs or MPC/collaborative proving), the strongest research follow-up to §6

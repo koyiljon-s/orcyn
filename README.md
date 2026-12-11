@@ -2,7 +2,7 @@
 
 **A prover network that splits one zero-knowledge proof across many untrusted machines.**
 
-🌐 **[orcyn.xyz](https://orcyn.xyz)**
+🌐 **[orcyn.xyz](https://orcyn.xyz)** · 📄 **[Whitepaper (PDF)](paper/orcyn-whitepaper.pdf)**
 
 Proving large programs with a zkVM like [SP1](https://github.com/succinctlabs/sp1) is slow and needs a lot of memory on one machine. Orcyn cuts the computation into chunks, proves them **in parallel on separate provers**, and combines them into **one proof** with recursion. No prover, and not the coordinator, has to be trusted: a wrong or forged chunk gives no proof, never a false one.
 
@@ -53,8 +53,10 @@ The test network runs on demand, so ask for an API address and key to try it.
 | `crates/orcyn-worker` | Prover: pulls jobs, proves with SP1, sends heartbeats |
 | `crates/orcyn-cli` | `orcyn` command-line client |
 | `programs/hashchain` | SP1 programs: the chunk prover and the recursive aggregator |
+| `programs/fibonacci` | Small SP1 example program used for quick end-to-end tests |
 | `deploy/` | Docker images, Cloud Build, scripts to run on Google Cloud VMs |
-| `paper/` | Whitepaper drafts, figures and all raw measurements |
+| `paper/` | Whitepaper (PDF + LaTeX), figures and all raw measurements |
+| `docs/` | Design blueprint and a plain-language guide to the concepts |
 | `web/` | Website ([orcyn.xyz](https://orcyn.xyz)) |
 
 **Built with** Rust, SP1, Axum, Postgres, Docker and Google Cloud.

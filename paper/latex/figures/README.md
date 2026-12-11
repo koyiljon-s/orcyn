@@ -13,7 +13,7 @@ Each `fig-*.tex` is a standalone TikZ/pgfplots figure that uses `style.tex`. `./
 
 The numbers are typed into each file, with a comment naming the CSV they come from.
 
-**In Overleaf:** upload the PDFs to a `figures/` folder, then:
+Include one in the paper with:
 
 ```latex
 \begin{figure}[t]
