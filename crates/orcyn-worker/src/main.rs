@@ -48,8 +48,14 @@ async fn main() -> anyhow::Result<()> {
     while !shutdown.is_cancelled() {
         match api.claim().await {
             Ok(Some(job)) => {
-                runner::run_job(&api, &mut prover, job, config.heartbeat_interval(), &shutdown)
-                    .await;
+                runner::run_job(
+                    &api,
+                    &mut prover,
+                    job,
+                    config.heartbeat_interval(),
+                    &shutdown,
+                )
+                .await;
                 continue; // ask for the next job right away
             }
             Ok(None) => {} // queue empty
@@ -70,7 +76,9 @@ async fn main() -> anyhow::Result<()> {
 /// Ctrl+C locally; SIGTERM on Kubernetes (sent before a pod is removed).
 async fn shutdown_signal() {
     let ctrl_c = async {
-        tokio::signal::ctrl_c().await.expect("failed to listen for Ctrl+C");
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to listen for Ctrl+C");
     };
 
     #[cfg(unix)]

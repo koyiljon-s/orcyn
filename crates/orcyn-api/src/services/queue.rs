@@ -25,8 +25,12 @@ fn lease_secs(state: &AppState) -> f64 {
     state.config.lease_secs as f64
 }
 
-pub async fn claim(state: &AppState, worker: &AuthedWorker) -> Result<Option<ClaimedJob>, ApiError> {
-    let Some(row) = queue::claim_next(&state.db, &worker.worker_id, lease_secs(state)).await? else {
+pub async fn claim(
+    state: &AppState,
+    worker: &AuthedWorker,
+) -> Result<Option<ClaimedJob>, ApiError> {
+    let Some(row) = queue::claim_next(&state.db, &worker.worker_id, lease_secs(state)).await?
+    else {
         return Ok(None);
     };
 
@@ -96,7 +100,11 @@ pub async fn group_chunks(
     })
 }
 
-pub async fn chunk_program(state: &AppState, worker: &AuthedWorker, id: Uuid) -> Result<Vec<u8>, ApiError> {
+pub async fn chunk_program(
+    state: &AppState,
+    worker: &AuthedWorker,
+    id: Uuid,
+) -> Result<Vec<u8>, ApiError> {
     let rows = aggregate_inputs(state, worker, id).await?;
     Ok(state.storage.get(&rows[0].elf_key).await?)
 }

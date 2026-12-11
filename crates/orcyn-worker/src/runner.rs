@@ -99,7 +99,11 @@ async fn run(
     };
 
     api.start(id).await?;
-    tracing::info!(program_bytes = program.len(), stdin_bytes = stdin.len(), "proving started");
+    tracing::info!(
+        program_bytes = program.len(),
+        stdin_bytes = stdin.len(),
+        "proving started"
+    );
 
     // Keep the lease alive while proving. The heartbeat runs as its own
     // task, so it keeps ticking even while the prover is busy. If the API

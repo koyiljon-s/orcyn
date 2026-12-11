@@ -40,7 +40,10 @@ pub async fn create(
         match name.as_str() {
             "mode" => {
                 let text = field.text().await?;
-                mode = Some(text.parse().map_err(|e| ApiError::BadRequest(format!("{e}")))?);
+                mode = Some(
+                    text.parse()
+                        .map_err(|e| ApiError::BadRequest(format!("{e}")))?,
+                );
             }
             "chunk_program" => chunk_program = Some(field.bytes().await?.to_vec()),
             "aggregator_program" => aggregator_program = Some(field.bytes().await?.to_vec()),

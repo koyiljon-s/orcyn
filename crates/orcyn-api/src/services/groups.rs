@@ -50,10 +50,14 @@ pub async fn create(
     check_elf(&upload.chunk_program, "chunk_program")?;
     check_elf(&upload.aggregator_program, "aggregator_program")?;
     if upload.chunk_stdins.is_empty() {
-        return Err(ApiError::BadRequest("at least one chunk_stdin is required".into()));
+        return Err(ApiError::BadRequest(
+            "at least one chunk_stdin is required".into(),
+        ));
     }
     if upload.chunk_stdins.len() > MAX_CHUNKS {
-        return Err(ApiError::BadRequest(format!("at most {MAX_CHUNKS} chunks per group")));
+        return Err(ApiError::BadRequest(format!(
+            "at most {MAX_CHUNKS} chunks per group"
+        )));
     }
     if upload.mode == ProofMode::Core {
         return Err(ApiError::BadRequest(
@@ -69,7 +73,10 @@ pub async fn create(
     let (aggregator_program_hash, aggregator_elf_key) =
         store_program(state, &upload.aggregator_program).await?;
     let aggregator_stdin_key = format!("stdin/{id}");
-    state.storage.put(&aggregator_stdin_key, &upload.aggregator_stdin).await?;
+    state
+        .storage
+        .put(&aggregator_stdin_key, &upload.aggregator_stdin)
+        .await?;
 
     let mut chunk_keys = Vec::with_capacity(upload.chunk_stdins.len());
     for stdin in &upload.chunk_stdins {
@@ -92,7 +99,10 @@ pub async fn create(
             aggregator_stdin_key: &aggregator_stdin_key,
             chunks: chunk_keys
                 .iter()
-                .map(|(chunk_id, key)| NewGroupJob { id: *chunk_id, stdin_key: key })
+                .map(|(chunk_id, key)| NewGroupJob {
+                    id: *chunk_id,
+                    stdin_key: key,
+                })
                 .collect(),
             aggregate_id,
         },
@@ -131,5 +141,10 @@ pub async fn get(state: &AppState, account_id: Uuid, id: Uuid) -> Result<ProofGr
         .filter(|c| c.status == orcyn_types::JobStatus::Fulfilled)
         .count();
 
-    Ok(ProofGroup { request, chunks, aggregate, chunks_fulfilled })
+    Ok(ProofGroup {
+        request,
+        chunks,
+        aggregate,
+        chunks_fulfilled,
+    })
 }

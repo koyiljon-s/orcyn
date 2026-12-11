@@ -17,21 +17,32 @@ pub struct Client {
 impl Client {
     pub fn new(base: &str, key: &str) -> Result<Self> {
         Ok(Client {
-            http: reqwest::Client::builder().connect_timeout(Duration::from_secs(10)).build()?,
+            http: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .build()?,
             base: base.trim_end_matches('/').to_string(),
             key: key.to_string(),
         })
     }
 
     fn get(&self, path: &str) -> RequestBuilder {
-        self.http.get(format!("{}{path}", self.base)).bearer_auth(&self.key)
+        self.http
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(&self.key)
     }
 
     fn post(&self, path: &str) -> RequestBuilder {
-        self.http.post(format!("{}{path}", self.base)).bearer_auth(&self.key)
+        self.http
+            .post(format!("{}{path}", self.base))
+            .bearer_auth(&self.key)
     }
 
-    pub async fn create_request(&self, mode: ProofMode, program: Vec<u8>, stdin: Vec<u8>) -> Result<ProofRequest> {
+    pub async fn create_request(
+        &self,
+        mode: ProofMode,
+        program: Vec<u8>,
+        stdin: Vec<u8>,
+    ) -> Result<ProofRequest> {
         let form = Form::new()
             .text("mode", mode.as_str())
             .part("program", file(program, "program.elf"))
@@ -50,7 +61,10 @@ impl Client {
         let mut form = Form::new()
             .text("mode", mode.as_str())
             .part("chunk_program", file(chunk_program, "chunk.elf"))
-            .part("aggregator_program", file(aggregator_program, "aggregator.elf"))
+            .part(
+                "aggregator_program",
+                file(aggregator_program, "aggregator.elf"),
+            )
             .part("aggregator_stdin", file(aggregator_stdin, "aggregator.bin"));
         // Multipart keeps field order: the API reads repeated chunk_stdin in chain order.
         for (i, stdin) in chunk_stdins.into_iter().enumerate() {
@@ -68,7 +82,12 @@ impl Client {
     }
 
     pub async fn list(&self, limit: u32) -> Result<Vec<ProofRequest>> {
-        json(self.get(&format!("/v1/requests?limit={limit}")).send().await).await
+        json(
+            self.get(&format!("/v1/requests?limit={limit}"))
+                .send()
+                .await,
+        )
+        .await
     }
 
     pub async fn proof(&self, id: Uuid) -> Result<Vec<u8>> {
@@ -84,7 +103,8 @@ fn file(bytes: Vec<u8>, name: &str) -> Part {
 /// Turns errors into readable messages. The API's error body is
 /// `{"error":{"code":..,"message":..}}`.
 async fn check(sent: reqwest::Result<Response>) -> Result<Response> {
-    let response = sent.context("could not reach the Orcyn API (is it running? check --api / ORCYN_API_URL)")?;
+    let response =
+        sent.context("could not reach the Orcyn API (is it running? check --api / ORCYN_API_URL)")?;
     let status = response.status();
     if status.is_success() {
         return Ok(response);

@@ -56,7 +56,10 @@ impl FromRequestParts<AppState> for AuthedWorker {
 /// the same length, and the fold always looks at every byte.
 fn constant_time_eq(a: &str, b: &str) -> bool {
     let (a, b) = (Sha256::digest(a), Sha256::digest(b));
-    a.iter().zip(b.iter()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.iter()
+        .zip(b.iter())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+        == 0
 }
 
 fn is_valid_worker_id(id: &str) -> bool {

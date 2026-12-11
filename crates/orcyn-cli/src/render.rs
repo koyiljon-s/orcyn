@@ -17,10 +17,10 @@ fn paint(status: JobStatus) -> String {
         return text;
     }
     let code = match status {
-        JobStatus::Fulfilled => "32",                  // green
-        JobStatus::Failed => "31",                     // red
+        JobStatus::Fulfilled => "32",                     // green
+        JobStatus::Failed => "31",                        // red
         JobStatus::Proving | JobStatus::Assigned => "33", // yellow
-        JobStatus::Queued | JobStatus::Waiting => "2", // dim
+        JobStatus::Queued | JobStatus::Waiting => "2",    // dim
     };
     format!("\x1b[{code}m{text}\x1b[0m")
 }
@@ -33,7 +33,11 @@ fn bar(done: usize, total: usize) -> String {
 
 fn job_line(out: &mut String, label: &str, job: &GroupJob) {
     let worker = job.worker_id.as_deref().unwrap_or("-");
-    let retry = if job.attempts > 1 { format!("  attempt {}", job.attempts) } else { String::new() };
+    let retry = if job.attempts > 1 {
+        format!("  attempt {}", job.attempts)
+    } else {
+        String::new()
+    };
     let _ = writeln!(out, "  {label:<10} {}  {worker}{retry}", paint(job.status));
     if let (JobStatus::Failed, Some(err)) = (job.status, &job.error) {
         let _ = writeln!(out, "             {err}");
@@ -58,7 +62,11 @@ pub fn group(g: &ProofGroup, watched: Duration) -> String {
     let steps_done = g.chunks_fulfilled + usize::from(g.aggregate.status == JobStatus::Fulfilled);
     let _ = writeln!(out, "{}", bar(steps_done, total + 1));
     for job in &g.chunks {
-        job_line(&mut out, &format!("chunk {}", job.chunk_index.unwrap_or_default()), job);
+        job_line(
+            &mut out,
+            &format!("chunk {}", job.chunk_index.unwrap_or_default()),
+            job,
+        );
     }
     job_line(&mut out, "aggregate", &g.aggregate);
     match r.status {
@@ -66,7 +74,11 @@ pub fn group(g: &ProofGroup, watched: Duration) -> String {
             let _ = writeln!(out, "done: orcyn download {}", r.id);
         }
         JobStatus::Failed => {
-            let _ = writeln!(out, "failed: {}", r.error.as_deref().unwrap_or("unknown error"));
+            let _ = writeln!(
+                out,
+                "failed: {}",
+                r.error.as_deref().unwrap_or("unknown error")
+            );
         }
         _ => {}
     }
@@ -76,7 +88,14 @@ pub fn group(g: &ProofGroup, watched: Duration) -> String {
 pub fn request(r: &ProofRequest, watched: Duration) -> String {
     let mut out = String::new();
     let worker = r.worker_id.as_deref().unwrap_or("-");
-    let _ = writeln!(out, "request {}  {}  {}  {worker}  ({}s)", r.id, paint(r.status), r.mode.as_str(), watched.as_secs());
+    let _ = writeln!(
+        out,
+        "request {}  {}  {}  {worker}  ({}s)",
+        r.id,
+        paint(r.status),
+        r.mode.as_str(),
+        watched.as_secs()
+    );
     if let Some(err) = &r.error {
         let _ = writeln!(out, "  {err}");
     }
@@ -89,8 +108,18 @@ pub fn list(requests: &[ProofRequest]) {
         return;
     }
     for r in requests {
-        let kind = if r.kind == JobKind::Group { "group " } else { "single" };
-        println!("{}  {kind}  {}  {:<10}  {}", r.id, paint(r.status), r.mode.as_str(), r.created_at.format("%Y-%m-%d %H:%M"));
+        let kind = if r.kind == JobKind::Group {
+            "group "
+        } else {
+            "single"
+        };
+        println!(
+            "{}  {kind}  {}  {:<10}  {}",
+            r.id,
+            paint(r.status),
+            r.mode.as_str(),
+            r.created_at.format("%Y-%m-%d %H:%M")
+        );
     }
 }
 

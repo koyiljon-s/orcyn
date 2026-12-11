@@ -91,13 +91,24 @@ async fn main() -> Result<()> {
     }
     // Flags and environment variables win over what `orcyn login` saved.
     let saved = credentials::load();
-    let api = cli.api.or(saved.api_url).unwrap_or_else(|| "http://localhost:8080".to_string());
-    let key = cli.key.or(saved.api_key).context("no API key: run `orcyn login` or set ORCYN_API_KEY")?;
+    let api = cli
+        .api
+        .or(saved.api_url)
+        .unwrap_or_else(|| "http://localhost:8080".to_string());
+    let key = cli
+        .key
+        .or(saved.api_key)
+        .context("no API key: run `orcyn login` or set ORCYN_API_KEY")?;
     let client = Client::new(&api, &key)?;
 
     match cli.cmd {
         Cmd::Login => unreachable!(),
-        Cmd::Prove { elf, stdin, mode, watch } => {
+        Cmd::Prove {
+            elf,
+            stdin,
+            mode,
+            watch,
+        } => {
             let program = read(&elf)?;
             let stdin = match stdin {
                 Some(p) => read(&p)?,
@@ -117,11 +128,19 @@ async fn main() -> Result<()> {
                     mode,
                     read(&dir.join("chunk.elf"))?,
                     read(&dir.join("aggregator.elf"))?,
-                    if aggregator_stdin.exists() { read(&aggregator_stdin)? } else { Vec::new() },
+                    if aggregator_stdin.exists() {
+                        read(&aggregator_stdin)?
+                    } else {
+                        Vec::new()
+                    },
                     chunks.iter().map(|p| read(p)).collect::<Result<_>>()?,
                 )
                 .await?;
-            println!("submitted group {} ({} chunks)", group.request.id, group.chunks.len());
+            println!(
+                "submitted group {} ({} chunks)",
+                group.request.id,
+                group.chunks.len()
+            );
             if watch {
                 status(&client, group.request.id.0, true).await?;
             }
@@ -146,15 +165,27 @@ fn chunk_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut chunks = Vec::new();
     for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let path = entry?.path();
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-        if let Some(n) = name.strip_prefix("chunk-").and_then(|r| r.strip_suffix(".bin")) {
-            chunks.push((n.parse::<u32>().with_context(|| format!("bad chunk file name {name}"))?, path));
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if let Some(n) = name
+            .strip_prefix("chunk-")
+            .and_then(|r| r.strip_suffix(".bin"))
+        {
+            chunks.push((
+                n.parse::<u32>()
+                    .with_context(|| format!("bad chunk file name {name}"))?,
+                path,
+            ));
         }
     }
     chunks.sort();
     for (expected, (n, _)) in chunks.iter().enumerate() {
         if *n as usize != expected {
-            bail!("chunk files must be chunk-0.bin, chunk-1.bin, ... without gaps (missing chunk-{expected}.bin)");
+            bail!(
+                "chunk files must be chunk-0.bin, chunk-1.bin, ... without gaps (missing chunk-{expected}.bin)"
+            );
         }
     }
     if chunks.is_empty() {

@@ -22,14 +22,17 @@ struct Group {
 /// Inserts a group with `n` queued chunks and a waiting aggregation job.
 /// (The API endpoint that does this comes next; here we write the rows directly.)
 async fn create_group(db: &PgPool, n: i32) -> Group {
-    let account: Uuid =
-        sqlx::query_scalar("INSERT INTO accounts (name) VALUES ($1) RETURNING id")
-            .bind(format!("test-{}", Uuid::new_v4()))
-            .fetch_one(db)
-            .await
-            .unwrap();
+    let account: Uuid = sqlx::query_scalar("INSERT INTO accounts (name) VALUES ($1) RETURNING id")
+        .bind(format!("test-{}", Uuid::new_v4()))
+        .fetch_one(db)
+        .await
+        .unwrap();
 
-    let insert = |id: Uuid, kind: &'static str, status: &'static str, group: Option<Uuid>, index: Option<i32>| {
+    let insert = |id: Uuid,
+                  kind: &'static str,
+                  status: &'static str,
+                  group: Option<Uuid>,
+                  index: Option<i32>| {
         sqlx::query(
             "INSERT INTO proof_requests
                  (id, account_id, mode, status, program_hash, elf_key, stdin_key, kind, group_id, chunk_index)
@@ -49,12 +52,20 @@ async fn create_group(db: &PgPool, n: i32) -> Group {
     let mut chunks = Vec::new();
     for i in 0..n {
         let chunk = Uuid::new_v4();
-        insert(chunk, "chunk", "queued", Some(id), Some(i)).await.unwrap();
+        insert(chunk, "chunk", "queued", Some(id), Some(i))
+            .await
+            .unwrap();
         chunks.push(chunk);
     }
     let aggregate = Uuid::new_v4();
-    insert(aggregate, "aggregate", "waiting", Some(id), None).await.unwrap();
-    Group { id, chunks, aggregate }
+    insert(aggregate, "aggregate", "waiting", Some(id), None)
+        .await
+        .unwrap();
+    Group {
+        id,
+        chunks,
+        aggregate,
+    }
 }
 
 async fn status(db: &PgPool, id: Uuid) -> String {
@@ -67,9 +78,15 @@ async fn status(db: &PgPool, id: Uuid) -> String {
 
 /// Claim → start → submit, as one worker would. Returns the claimed job id.
 async fn prove_next(db: &PgPool, worker: &str) -> Uuid {
-    let job = queue::claim_next(db, worker, LEASE).await.unwrap().expect("a job to claim");
+    let job = queue::claim_next(db, worker, LEASE)
+        .await
+        .unwrap()
+        .expect("a job to claim");
     assert!(queue::start(db, job.id, worker, LEASE).await.unwrap());
-    queue::complete(db, job.id, worker, &format!("proofs/{}", job.id)).await.unwrap().expect("held");
+    queue::complete(db, job.id, worker, &format!("proofs/{}", job.id))
+        .await
+        .unwrap()
+        .expect("held");
     job.id
 }
 
@@ -84,18 +101,23 @@ async fn last_chunk_unlocks_aggregate_which_fulfills_group(db: PgPool) {
 
     let second = prove_next(&db, "w2").await;
     assert!(g.chunks.contains(&second) && second != first);
-    assert_eq!(status(&db, g.aggregate).await, "queued", "all chunks fulfilled");
+    assert_eq!(
+        status(&db, g.aggregate).await,
+        "queued",
+        "all chunks fulfilled"
+    );
 
     // The aggregate is now the only claimable job.
     assert_eq!(prove_next(&db, "w3").await, g.aggregate);
     assert_eq!(status(&db, g.id).await, "fulfilled");
 
     // The group carries the aggregation proof.
-    let key: Option<String> = sqlx::query_scalar("SELECT proof_key FROM proof_requests WHERE id = $1")
-        .bind(g.id)
-        .fetch_one(&db)
-        .await
-        .unwrap();
+    let key: Option<String> =
+        sqlx::query_scalar("SELECT proof_key FROM proof_requests WHERE id = $1")
+            .bind(g.id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
     assert_eq!(key, Some(format!("proofs/{}", g.aggregate)));
 
     // Nothing left to claim.
@@ -108,12 +130,14 @@ async fn simultaneous_last_chunks_unlock_aggregate_exactly_once(db: PgPool) {
     for _ in 0..20 {
         let g = create_group(&db, 2).await;
         for (chunk, worker) in g.chunks.iter().zip(["a", "b"]) {
-            sqlx::query("UPDATE proof_requests SET status = 'proving', worker_id = $2 WHERE id = $1")
-                .bind(chunk)
-                .bind(worker)
-                .execute(&db)
-                .await
-                .unwrap();
+            sqlx::query(
+                "UPDATE proof_requests SET status = 'proving', worker_id = $2 WHERE id = $1",
+            )
+            .bind(chunk)
+            .bind(worker)
+            .execute(&db)
+            .await
+            .unwrap();
         }
 
         let (a, b) = tokio::join!(
@@ -127,7 +151,11 @@ async fn simultaneous_last_chunks_unlock_aggregate_exactly_once(db: PgPool) {
 
         assert_eq!(unlocked, 1, "exactly one submit unlocks the aggregate");
         assert_eq!(status(&db, g.aggregate).await, "queued");
-        sqlx::query("DELETE FROM proof_requests WHERE id = $1").bind(g.id).execute(&db).await.unwrap();
+        sqlx::query("DELETE FROM proof_requests WHERE id = $1")
+            .bind(g.id)
+            .execute(&db)
+            .await
+            .unwrap();
     }
 }
 
@@ -142,15 +170,24 @@ async fn permanent_chunk_failure_fails_group_and_cancels_unstarted_jobs(db: PgPo
     assert_eq!(status_after.as_deref(), Some("failed"));
 
     assert_eq!(status(&db, g.id).await, "failed");
-    assert_eq!(status(&db, g.aggregate).await, "failed", "waiting aggregate cancelled");
+    assert_eq!(
+        status(&db, g.aggregate).await,
+        "failed",
+        "waiting aggregate cancelled"
+    );
     for chunk in &g.chunks {
-        assert_eq!(status(&db, *chunk).await, "failed", "queued siblings cancelled");
+        assert_eq!(
+            status(&db, *chunk).await,
+            "failed",
+            "queued siblings cancelled"
+        );
     }
-    let error: Option<String> = sqlx::query_scalar("SELECT error FROM proof_requests WHERE id = $1")
-        .bind(g.id)
-        .fetch_one(&db)
-        .await
-        .unwrap();
+    let error: Option<String> =
+        sqlx::query_scalar("SELECT error FROM proof_requests WHERE id = $1")
+            .bind(g.id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
     assert!(error.unwrap().contains("program panicked"));
     assert!(queue::claim_next(&db, "w2", LEASE).await.unwrap().is_none());
 }

@@ -1,0 +1,47 @@
+# Checks every push and pull request: formatting, lints and tests.
+#
+# orcyn-worker is left out: it depends on the SP1 SDK, which takes a long time
+# to build and needs Go. The other crates build in a few minutes.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  CRATES: -p orcyn-types -p orcyn-api -p orcyn-cli
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      # Real Postgres for the queue tests (`#[sqlx::test]` creates a fresh
+      # database per test and applies the migrations).
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: orcyn
+          POSTGRES_PASSWORD: orcyn
+          POSTGRES_DB: orcyn
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U orcyn -d orcyn"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://orcyn:orcyn@localhost:5432/orcyn
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt $CRATES -- --check
+      - name: Clippy
+        run: cargo clippy --locked $CRATES --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked $CRATES

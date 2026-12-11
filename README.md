@@ -1,5 +1,7 @@
 # Orcyn
 
+[![CI](https://github.com/koyiljon-s/orcyn/actions/workflows/ci.yml/badge.svg)](https://github.com/koyiljon-s/orcyn/actions/workflows/ci.yml)
+
 **A prover network that splits one zero-knowledge proof across many untrusted machines.**
 
 🌐 **[orcyn.xyz](https://orcyn.xyz)** · 📄 **[Whitepaper (PDF)](paper/orcyn-whitepaper.pdf)**
@@ -33,7 +35,7 @@ Measured on Google Cloud: the same 26.6M-cycle job, CPU provers, SP1 6.10.
 
 ![Architecture](docs/images/architecture.png)
 
-## Try the CLI
+## Try the CLI against a running network
 
 ```bash
 curl -fsSL https://orcyn.xyz/install.sh | sh     # macOS and Linux
@@ -44,6 +46,31 @@ orcyn download <request-id>
 ```
 
 The test network runs on demand, so ask for an API address and key to try it.
+
+## Run locally
+
+Everything on one machine, with a **mock prover** (instant fake proofs) so no big hardware is needed. Requires Rust, Docker and the [SP1 toolchain](https://docs.succinct.xyz/docs/sp1/getting-started/install) (to build the programs).
+
+```bash
+# 1. Postgres
+docker compose -f deploy/local/docker-compose.yml up -d
+
+# 2. Coordinator (applies migrations on start)
+cp crates/orcyn-api/.env.example crates/orcyn-api/.env
+cargo run -p orcyn-api
+
+# 3. In a second terminal: create an API key, then start a worker
+cargo run -p orcyn-api --bin orcyn-admin -- create-key --account dev
+cp crates/orcyn-worker/.env.example crates/orcyn-worker/.env    # ORCYN_WORKER_PROVER=mock
+cargo run -p orcyn-worker
+
+# 4. In a third terminal: plan a 4-chunk job and submit it
+(cd programs/hashchain/script && cargo run --release -- plan --chunks 4 --steps 1000 --out /tmp/plan)
+cargo run -p orcyn-cli -- login             # paste the key from step 3
+cargo run -p orcyn-cli -- prove-group /tmp/plan --watch
+```
+
+Set `ORCYN_WORKER_PROVER=cpu` for real proofs (needs a lot of memory: ~24 GB for a 2.7M-cycle chunk). Tests: `DATABASE_URL=postgres://orcyn:orcyn@localhost:5433/orcyn cargo test -p orcyn-api`.
 
 ## Repository
 

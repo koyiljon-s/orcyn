@@ -8,7 +8,11 @@ use clap::{Parser, ValueEnum};
 #[command(name = "orcyn-worker", about = "Proves Orcyn jobs with SP1")]
 pub struct Config {
     /// Base URL of orcyn-api.
-    #[arg(long, env = "ORCYN_WORKER_API_URL", default_value = "http://localhost:8080")]
+    #[arg(
+        long,
+        env = "ORCYN_WORKER_API_URL",
+        default_value = "http://localhost:8080"
+    )]
     pub api_url: String,
 
     /// Shared worker token (must match the API's ORCYN_WORKER_TOKEN).

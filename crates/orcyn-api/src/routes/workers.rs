@@ -72,7 +72,9 @@ pub async fn chunk_proof(
     worker: AuthedWorker,
     Path((id, index)): Path<(Uuid, i32)>,
 ) -> Result<impl IntoResponse, ApiError> {
-    Ok(octets(queue::chunk_proof(&state, &worker, id, index).await?))
+    Ok(octets(
+        queue::chunk_proof(&state, &worker, id, index).await?,
+    ))
 }
 
 /// POST /v1/workers/jobs/{id}/start → 204

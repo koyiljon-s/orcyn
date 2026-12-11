@@ -33,7 +33,9 @@ pub fn login(api_url: Option<String>) -> Result<()> {
     }
 
     // Keep a previously saved address unless a new one is given.
-    let api_url = api_url.map(|u| u.trim_end_matches('/').to_string()).or(load().api_url);
+    let api_url = api_url
+        .map(|u| u.trim_end_matches('/').to_string())
+        .or(load().api_url);
     let mut contents = String::new();
     if let Some(url) = &api_url {
         contents.push_str(&format!("api_url={url}\n"));
@@ -57,8 +59,12 @@ pub fn login(api_url: Option<String>) -> Result<()> {
 
 /// Whatever was saved; empty if nothing was.
 pub fn load() -> Saved {
-    let Ok(path) = path() else { return Saved::default() };
-    let Ok(text) = std::fs::read_to_string(path) else { return Saved::default() };
+    let Ok(path) = path() else {
+        return Saved::default();
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Saved::default();
+    };
     let mut saved = Saved::default();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         if let Some(v) = line.strip_prefix("api_url=") {

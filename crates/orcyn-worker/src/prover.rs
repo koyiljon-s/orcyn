@@ -25,10 +25,16 @@ pub struct ProveError {
 
 impl ProveError {
     fn permanent(err: impl std::fmt::Display) -> Self {
-        ProveError { message: err.to_string(), retryable: false }
+        ProveError {
+            message: err.to_string(),
+            retryable: false,
+        }
     }
     fn temporary(err: impl std::fmt::Display) -> Self {
-        ProveError { message: err.to_string(), retryable: true }
+        ProveError {
+            message: err.to_string(),
+            retryable: true,
+        }
     }
 }
 
@@ -51,7 +57,11 @@ impl Prover {
             ProverKind::Cpu => EnvProver::Cpu(CpuProver::new().await),
             ProverKind::Cuda => cuda_prover().await?,
         };
-        Ok(Prover { sp1, mock: matches!(kind, ProverKind::Mock), keys: HashMap::new() })
+        Ok(Prover {
+            sp1,
+            mock: matches!(kind, ProverKind::Mock),
+            keys: HashMap::new(),
+        })
     }
 
     /// Executes, proves, verifies. Returns the bincode-serialized
@@ -64,7 +74,8 @@ impl Prover {
         mode: ProofMode,
     ) -> Result<Vec<u8>, ProveError> {
         let stdin = parse_stdin(stdin)?;
-        self.prove_stdin(program_hash, Elf::from(elf), stdin, mode).await
+        self.prove_stdin(program_hash, Elf::from(elf), stdin, mode)
+            .await
     }
 
     /// Proves a group's aggregation job. Builds the aggregator input in the
@@ -85,21 +96,33 @@ impl Prover {
         chunk_proofs: Vec<Vec<u8>>,
         mode: ProofMode,
     ) -> Result<Vec<u8>, ProveError> {
-        let mut stdin =
-            if requester_stdin.is_empty() { SP1Stdin::new() } else { parse_stdin(requester_stdin)? };
+        let mut stdin = if requester_stdin.is_empty() {
+            SP1Stdin::new()
+        } else {
+            parse_stdin(requester_stdin)?
+        };
 
-        let chunk_vk = self.proving_key(chunk_program_hash, Elf::from(chunk_elf)).await?.verifying_key().clone();
+        let chunk_vk = self
+            .proving_key(chunk_program_hash, Elf::from(chunk_elf))
+            .await?
+            .verifying_key()
+            .clone();
         stdin.write(&chunk_vk.hash_u32());
 
         let mut outputs = Vec::with_capacity(chunk_proofs.len());
         let mut proofs = Vec::with_capacity(chunk_proofs.len());
         for (index, bytes) in chunk_proofs.iter().enumerate() {
-            let proof: SP1ProofWithPublicValues = bincode::deserialize(bytes)
-                .map_err(|e| ProveError::permanent(format!("chunk {index}: not an SP1 proof: {e}")))?;
+            let proof: SP1ProofWithPublicValues = bincode::deserialize(bytes).map_err(|e| {
+                ProveError::permanent(format!("chunk {index}: not an SP1 proof: {e}"))
+            })?;
             outputs.push(proof.public_values.to_vec());
             match proof.proof {
                 SP1Proof::Compressed(inner) => proofs.push(*inner),
-                _ => return Err(ProveError::permanent(format!("chunk {index}: not a compressed proof"))),
+                _ => {
+                    return Err(ProveError::permanent(format!(
+                        "chunk {index}: not a compressed proof"
+                    )));
+                }
             }
         }
         stdin.write(&outputs);
@@ -108,12 +131,17 @@ impl Prover {
         }
         tracing::info!(chunks = outputs.len(), "aggregator input built");
 
-        self.prove_stdin(program_hash, Elf::from(elf), stdin, mode).await
+        self.prove_stdin(program_hash, Elf::from(elf), stdin, mode)
+            .await
     }
 
     /// Setup is expensive and the same program is often proved many times,
     /// so each proving key is computed once per program hash.
-    async fn proving_key(&mut self, program_hash: &str, elf: Elf) -> Result<&EnvProvingKey, ProveError> {
+    async fn proving_key(
+        &mut self,
+        program_hash: &str,
+        elf: Elf,
+    ) -> Result<&EnvProvingKey, ProveError> {
         if !self.keys.contains_key(program_hash) {
             let started = Instant::now();
             let pk = self
@@ -121,7 +149,10 @@ impl Prover {
                 .setup(elf)
                 .await
                 .map_err(|e| ProveError::permanent(format!("setup failed: {e}")))?;
-            tracing::info!(took_ms = started.elapsed().as_millis() as u64, "proving key ready");
+            tracing::info!(
+                took_ms = started.elapsed().as_millis() as u64,
+                "proving key ready"
+            );
             self.keys.insert(program_hash.to_string(), pk);
         }
         Ok(&self.keys[program_hash])
@@ -170,7 +201,10 @@ impl Prover {
 
         // 3. Prove. This is the slow part.
         let started = Instant::now();
-        let request = self.sp1.prove(pk, stdin).deferred_proof_verification(check_deferred);
+        let request = self
+            .sp1
+            .prove(pk, stdin)
+            .deferred_proof_verification(check_deferred);
         let proof = match mode {
             ProofMode::Core => request.core().await,
             ProofMode::Compressed => request.compressed().await,
@@ -180,12 +214,17 @@ impl Prover {
         // Execution already succeeded, so a proving failure is most likely
         // resources (memory, GPU): worth retrying on another worker.
         .map_err(|e| ProveError::temporary(format!("proving failed: {e}")))?;
-        tracing::info!(took_ms = started.elapsed().as_millis() as u64, "proof generated");
+        tracing::info!(
+            took_ms = started.elapsed().as_millis() as u64,
+            "proof generated"
+        );
 
         // 4. Never hand out a proof we haven't checked ourselves.
         self.sp1
             .verify(&proof, pk.verifying_key(), None)
-            .map_err(|e| ProveError::temporary(format!("generated proof failed verification: {e}")))?;
+            .map_err(|e| {
+                ProveError::temporary(format!("generated proof failed verification: {e}"))
+            })?;
 
         bincode::serialize(&proof)
             .context("serializing proof")
@@ -218,7 +257,9 @@ fn parse_stdin(bytes: &[u8]) -> Result<SP1Stdin, ProveError> {
 #[cfg(feature = "cuda")]
 async fn cuda_prover() -> anyhow::Result<EnvProver> {
     // Starts SP1's GPU server (~/.sp1/bin/sp1-gpu-server) as a child process.
-    Ok(EnvProver::Cuda(sp1_sdk::ProverClient::builder().cuda().build().await))
+    Ok(EnvProver::Cuda(
+        sp1_sdk::ProverClient::builder().cuda().build().await,
+    ))
 }
 
 #[cfg(not(feature = "cuda"))]
@@ -235,7 +276,10 @@ mod tests {
         let stderr = "thread '<unnamed>' (1) panicked at aggregator/src/main.rs:34:9:\n\
                       assertion `left == right` failed: chunk 1 does not start where the chain is\n  \
                       left: [95, 156]\n right: [94, 156]\nnote: run with `RUST_BACKTRACE=1`\n";
-        assert_eq!(panic_message(stderr), "chunk 1 does not start where the chain is");
+        assert_eq!(
+            panic_message(stderr),
+            "chunk 1 does not start where the chain is"
+        );
     }
 
     #[test]

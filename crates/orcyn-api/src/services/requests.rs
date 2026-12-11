@@ -71,10 +71,12 @@ pub async fn proof(state: &AppState, account_id: Uuid, id: Uuid) -> Result<Vec<u
         .ok_or(ApiError::NotFound)?;
 
     if status != JobStatus::Fulfilled.as_str() {
-        return Err(ApiError::Conflict(format!("proof not ready (status: {status})")));
+        return Err(ApiError::Conflict(format!(
+            "proof not ready (status: {status})"
+        )));
     }
-    let proof_key = proof_key
-        .ok_or_else(|| anyhow::anyhow!("fulfilled request {id} has no proof_key"))?;
+    let proof_key =
+        proof_key.ok_or_else(|| anyhow::anyhow!("fulfilled request {id} has no proof_key"))?;
 
     Ok(state.storage.get(&proof_key).await?)
 }

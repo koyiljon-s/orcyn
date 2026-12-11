@@ -88,7 +88,10 @@ impl ApiClient {
 
     /// Aggregation jobs only: what to fetch before proving.
     pub async fn chunks(&self, id: RequestId) -> Result<GroupChunks> {
-        let response = self.request(reqwest::Method::GET, &Self::job_path(id, "chunks")).send().await?;
+        let response = self
+            .request(reqwest::Method::GET, &Self::job_path(id, "chunks"))
+            .send()
+            .await?;
         Ok(check(response).await?.json().await?)
     }
 
@@ -97,7 +100,8 @@ impl ApiClient {
     }
 
     pub async fn chunk_proof(&self, id: RequestId, index: i32) -> Result<Vec<u8>> {
-        self.download(&Self::job_path(id, &format!("chunks/{index}/proof"))).await
+        self.download(&Self::job_path(id, &format!("chunks/{index}/proof")))
+            .await
     }
 
     async fn download(&self, path: &str) -> Result<Vec<u8>> {
@@ -138,7 +142,12 @@ impl ApiClient {
         Ok(())
     }
 
-    pub async fn fail(&self, id: RequestId, error: &str, retryable: bool) -> Result<FailJobResponse> {
+    pub async fn fail(
+        &self,
+        id: RequestId,
+        error: &str,
+        retryable: bool,
+    ) -> Result<FailJobResponse> {
         let response = self
             .request(reqwest::Method::POST, &Self::job_path(id, "fail"))
             .json(&FailJobRequest {
@@ -161,5 +170,7 @@ async fn check(response: Response) -> Result<Response> {
         return Err(ApiError::LostJob);
     }
     let body = response.text().await.unwrap_or_default();
-    Err(ApiError::Other(anyhow::anyhow!("orcyn-api returned {status}: {body}")))
+    Err(ApiError::Other(anyhow::anyhow!(
+        "orcyn-api returned {status}: {body}"
+    )))
 }

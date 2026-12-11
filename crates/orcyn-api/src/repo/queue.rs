@@ -185,7 +185,9 @@ pub async fn complete(
     .await?;
 
     // Not held: returning drops `tx`, which rolls it back (nothing changed anyway).
-    let Some((kind, group_id)) = row else { return Ok(None) };
+    let Some((kind, group_id)) = row else {
+        return Ok(None);
+    };
 
     let mut done = Completed::default();
     match (kind.as_str(), group_id) {
@@ -229,10 +231,12 @@ pub async fn complete(
 /// Locks a group's aggregation row until the transaction ends. Every change to
 /// a group's state takes this lock first, so those changes happen one at a time.
 async fn lock_aggregate(conn: &mut PgConnection, group: Uuid) -> sqlx::Result<()> {
-    sqlx::query("SELECT id FROM proof_requests WHERE group_id = $1 AND kind = 'aggregate' FOR UPDATE")
-        .bind(group)
-        .fetch_optional(conn)
-        .await?;
+    sqlx::query(
+        "SELECT id FROM proof_requests WHERE group_id = $1 AND kind = 'aggregate' FOR UPDATE",
+    )
+    .bind(group)
+    .fetch_optional(conn)
+    .await?;
     Ok(())
 }
 
@@ -285,7 +289,9 @@ pub async fn fail(
     .fetch_optional(&mut *tx)
     .await?;
 
-    let Some((status, kind, group_id)) = row else { return Ok(None) };
+    let Some((status, kind, group_id)) = row else {
+        return Ok(None);
+    };
     if let (Some(group), "failed") = (group_id, status.as_str()) {
         fail_group(&mut tx, group, &format!("{kind} job {id} failed: {error}")).await?;
     }
@@ -322,7 +328,10 @@ pub async fn reap_expired(db: &PgPool, max_attempts: i32) -> sqlx::Result<Vec<Re
 
     for job in &reaped {
         if let (Some(group), "failed") = (job.group_id, job.status.as_str()) {
-            let reason = format!("{} job {} failed: worker stopped responding", job.kind, job.id);
+            let reason = format!(
+                "{} job {} failed: worker stopped responding",
+                job.kind, job.id
+            );
             fail_group(&mut tx, group, &reason).await?;
         }
     }

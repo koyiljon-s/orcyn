@@ -41,7 +41,10 @@ pub async fn create(
         match name.as_str() {
             "mode" => {
                 let text = field.text().await?;
-                mode = Some(text.parse().map_err(|e| ApiError::BadRequest(format!("{e}")))?);
+                mode = Some(
+                    text.parse()
+                        .map_err(|e| ApiError::BadRequest(format!("{e}")))?,
+                );
             }
             "program" => program = Some(field.bytes().await?),
             "stdin" => stdin = Some(field.bytes().await?),

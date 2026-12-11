@@ -25,7 +25,7 @@ pub fn router(state: AppState) -> Router {
             "/v1/requests",
             get(requests::list)
                 .post(requests::create)
-                .layer(upload_limit.clone()),
+                .layer(upload_limit),
         )
         .route("/v1/requests/{id}", get(requests::get))
         .route("/v1/groups", post(groups::create).layer(upload_limit))
@@ -36,8 +36,14 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/workers/jobs/{id}/program", get(workers::program))
         .route("/v1/workers/jobs/{id}/stdin", get(workers::stdin))
         .route("/v1/workers/jobs/{id}/chunks", get(workers::chunks))
-        .route("/v1/workers/jobs/{id}/chunks/program", get(workers::chunk_program))
-        .route("/v1/workers/jobs/{id}/chunks/{index}/proof", get(workers::chunk_proof))
+        .route(
+            "/v1/workers/jobs/{id}/chunks/program",
+            get(workers::chunk_program),
+        )
+        .route(
+            "/v1/workers/jobs/{id}/chunks/{index}/proof",
+            get(workers::chunk_proof),
+        )
         .route("/v1/workers/jobs/{id}/start", post(workers::start))
         .route("/v1/workers/jobs/{id}/heartbeat", post(workers::heartbeat))
         .route(

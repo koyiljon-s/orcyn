@@ -30,7 +30,14 @@ pub enum JobStatus {
 }
 
 impl JobStatus {
-    pub const ALL: [&'static str; 6] = ["waiting", "queued", "assigned", "proving", "fulfilled", "failed"];
+    pub const ALL: [&'static str; 6] = [
+        "waiting",
+        "queued",
+        "assigned",
+        "proving",
+        "fulfilled",
+        "failed",
+    ];
 
     /// The string stored in the database. Matches the JSON (serde) name.
     pub fn as_str(self) -> &'static str {
@@ -150,7 +157,10 @@ mod tests {
         for name in JobStatus::ALL {
             let status: JobStatus = name.parse().unwrap();
             assert_eq!(status.as_str(), name);
-            assert_eq!(serde_json::to_string(&status).unwrap(), format!("\"{name}\""));
+            assert_eq!(
+                serde_json::to_string(&status).unwrap(),
+                format!("\"{name}\"")
+            );
         }
         assert!("done".parse::<JobStatus>().is_err());
     }

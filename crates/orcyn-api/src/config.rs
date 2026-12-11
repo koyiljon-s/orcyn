@@ -40,7 +40,9 @@ impl Config {
         // Default: crates/orcyn-api/data/artifacts, whatever folder you run from.
         let storage_dir = env::var("ORCYN_STORAGE_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data/artifacts")));
+            .unwrap_or_else(|_| {
+                PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data/artifacts"))
+            });
 
         let max_upload_mb: usize = parse_or("ORCYN_MAX_UPLOAD_MB", 64)?;
 
